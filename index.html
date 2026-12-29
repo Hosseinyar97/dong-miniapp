@@ -5,76 +5,117 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>دنگ و هزینه‌ها</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800;900&display=swap" rel="stylesheet">
 <style>
   :root{
-    --bg: var(--tg-theme-bg-color, #f4f6f8);
+    --bg: var(--tg-theme-bg-color, #eef2f7);
     --card: var(--tg-theme-secondary-bg-color, #ffffff);
     --text: var(--tg-theme-text-color, #17212b);
     --muted: var(--tg-theme-hint-color, #707579);
     --accent: var(--tg-theme-button-color, #2481cc);
     --accent-text: var(--tg-theme-button-text-color, #ffffff);
-    --danger:#e53935; --ok:#2e9e5b; --radius:16px;
+    --danger:#e53935; --ok:#1f9d63; --warn:#b26a00;
+    --radius:22px; --radius-sm:14px;
+    --line: rgba(127,127,127,.18);
+    --inset: rgba(127,127,127,.08);
+    --shadow: 0 10px 30px rgba(23,33,43,.08), 0 2px 6px rgba(23,33,43,.05);
   }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
-  body{margin:0; padding:16px 14px 40px; background:var(--bg); color:var(--text);
-       font-family:Tahoma, system-ui, -apple-system, "Segoe UI", sans-serif; font-size:15px; line-height:1.7}
-  h1{font-size:21px; margin:4px 2px 2px}
-  .sub{color:var(--muted); font-size:13px; margin:0 2px 14px}
-  .card{background:var(--card); border-radius:var(--radius); padding:14px; margin-bottom:14px;
-        box-shadow:0 1px 3px rgba(0,0,0,.06)}
-  .card h2{font-size:16px; margin:0 0 10px}
-  label{display:block; font-size:13px; color:var(--muted); margin:10px 0 4px}
-  input,select{width:100%; padding:11px 12px; border:1px solid rgba(127,127,127,.35);
-    border-radius:12px; background:transparent; color:var(--text); font:inherit; outline:none}
-  input:focus,select:focus{border-color:var(--accent)}
-  button{font:inherit; border:0; border-radius:12px; padding:11px 16px; cursor:pointer}
-  .primary{width:100%; margin-top:14px; background:var(--accent); color:var(--accent-text); font-weight:700}
-  .ghost{background:transparent; color:var(--accent); padding:6px 8px}
+  body{margin:0 auto; max-width:640px;
+       padding:14px 14px calc(40px + env(safe-area-inset-bottom));
+       background:var(--bg); color:var(--text);
+       font-family:"Vazirmatn", Tahoma, system-ui, -apple-system, "Segoe UI", sans-serif;
+       font-size:15px; line-height:1.75; font-weight:400}
+  .hero{position:relative; overflow:hidden; border-radius:26px; padding:22px 20px 18px;
+        margin-bottom:16px; color:var(--accent-text);
+        background:linear-gradient(135deg, var(--accent), #7b5cff 130%);
+        box-shadow:0 14px 32px rgba(36,129,204,.28)}
+  .hero::after{content:""; position:absolute; inset:auto -40px -70px auto;
+        width:170px; height:170px; border-radius:50%;
+        background:rgba(255,255,255,.16)}
+  h1{position:relative; z-index:1; font-size:25px; font-weight:900; margin:0; line-height:1.5}
+  .sub{position:relative; z-index:1; color:rgba(255,255,255,.88); font-size:13.5px; margin:4px 0 0}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+        padding:18px 16px; margin-bottom:14px; box-shadow:var(--shadow)}
+  .card h2{font-size:16.5px; font-weight:800; margin:0 0 12px}
+  label{display:block; font-size:13px; font-weight:500; color:var(--muted); margin:14px 2px 6px}
+  input,select{width:100%; min-height:50px; padding:12px 14px;
+    border:1.5px solid var(--line); border-radius:var(--radius-sm);
+    background:var(--inset); color:var(--text); font:inherit; font-size:16px; outline:none;
+    transition:border-color .15s ease, box-shadow .15s ease, background .15s ease}
+  input::placeholder{color:var(--muted); opacity:.75}
+  input:focus,select:focus{border-color:var(--accent); background:transparent;
+    box-shadow:0 0 0 4px rgba(36,129,204,.16)}
+  button{font:inherit; border:0; border-radius:var(--radius-sm); padding:11px 16px; cursor:pointer;
+         transition:transform .1s ease, opacity .15s ease, background .15s ease}
+  button:active{transform:scale(.97)}
+  button:focus-visible,.chip:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  .primary{width:100%; min-height:54px; margin-top:18px; font-size:16px; font-weight:800;
+           color:var(--accent-text);
+           background:linear-gradient(135deg, var(--accent), #7b5cff 140%);
+           box-shadow:0 10px 22px rgba(36,129,204,.28)}
+  .ghost{background:transparent; color:var(--accent); font-weight:700; padding:8px 10px; border-radius:10px}
   .danger{color:var(--danger)}
   .row{display:flex; gap:8px; align-items:center}
-  .row input{flex:1}
-  .chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:6px}
-  .chip{border:1px solid rgba(127,127,127,.4); border-radius:999px; padding:6px 12px; cursor:pointer; user-select:none}
-  .chip.on{background:var(--accent); color:var(--accent-text); border-color:var(--accent)}
-  .member{display:flex; justify-content:space-between; align-items:center; padding:8px 2px;
-          border-bottom:1px solid rgba(127,127,127,.15)}
-  .member:last-child{border-bottom:0}
-  .pos{color:var(--ok); font-weight:700} .neg{color:var(--danger); font-weight:700}
+  .row input{flex:1; min-width:0}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:2px}
+  .chip{border:1.5px solid var(--line); background:var(--inset); border-radius:999px;
+        padding:8px 16px; min-height:42px; display:inline-flex; align-items:center;
+        cursor:pointer; user-select:none; font-weight:500;
+        transition:background .15s ease, color .15s ease, border-color .15s ease, transform .1s ease}
+  .chip:active{transform:scale(.96)}
+  .chip.on{background:var(--accent); color:var(--accent-text); border-color:var(--accent);
+           font-weight:700; box-shadow:0 6px 14px rgba(36,129,204,.25)}
+  .member{display:flex; justify-content:space-between; align-items:center; gap:10px;
+          padding:11px 14px; margin-bottom:8px; border-radius:var(--radius-sm);
+          background:var(--inset)}
+  .member:last-child{margin-bottom:0}
+  .pos{color:var(--ok); font-weight:800} .neg{color:var(--danger); font-weight:800}
   .muted{color:var(--muted); font-size:13px}
-  .expense{padding:10px 2px; border-bottom:1px solid rgba(127,127,127,.15)}
-  .expense:last-child{border-bottom:0}
-  .expense .top{display:flex; justify-content:space-between; gap:8px}
-  .empty{color:var(--muted); text-align:center; padding:14px 0}
-  .settle{display:flex; justify-content:space-between; padding:8px 2px;
-          border-bottom:1px dashed rgba(127,127,127,.25)}
-  .settle:last-child{border-bottom:0}
+  .expense{padding:13px 14px; margin-bottom:8px; border-radius:var(--radius-sm); background:var(--inset)}
+  .expense:last-child{margin-bottom:0}
+  .expense .top{display:flex; justify-content:space-between; gap:8px; font-weight:800}
+  .empty{color:var(--muted); text-align:center; padding:18px 12px;
+         border:1.5px dashed var(--line); border-radius:var(--radius-sm)}
+  .settle{display:flex; justify-content:space-between; align-items:center; gap:10px; padding:4px 0}
   .bank-card{display:flex; justify-content:space-between; align-items:center; gap:10px;
-             padding:10px 2px; border-bottom:1px solid rgba(127,127,127,.15)}
-  .bank-card:last-child{border-bottom:0}
+             padding:13px 14px; margin-bottom:8px; border-radius:var(--radius-sm); background:var(--inset)}
+  .bank-card:last-child{margin-bottom:0}
   .bank-card .info{min-width:0}
-  .card-number{direction:ltr; unicode-bidi:isolate; text-align:right; font-size:14px;
-               font-variant-numeric:tabular-nums; letter-spacing:.4px; white-space:nowrap}
-  .copy-card{flex:0 0 auto; background:var(--accent); color:var(--accent-text);
-             padding:8px 14px; font-weight:700}
+  .card-number{direction:ltr; unicode-bidi:isolate; text-align:right; font-size:14.5px; font-weight:500;
+               font-variant-numeric:tabular-nums; letter-spacing:.6px; white-space:nowrap}
+  .copy-card{flex:0 0 auto; min-height:44px; background:var(--accent); color:var(--accent-text);
+             padding:9px 18px; font-weight:800; border-radius:12px}
   .copy-card.copied{background:var(--ok)}
-  .note{font-size:12px; color:var(--muted)}
-  .settle-block{padding:8px 2px; border-bottom:1px dashed rgba(127,127,127,.25)}
-  .settle-block:last-child{border-bottom:0}
-  .settle-block .settle{border-bottom:0; padding:0}
-  .pay-actions{display:flex; gap:8px; margin-top:6px; flex-wrap:wrap}
-  .pay-btn{background:var(--ok); color:#fff; padding:8px 14px; font-weight:700}
-  .receipt-btn{background:transparent; color:var(--accent); border:1px solid var(--accent); padding:8px 14px}
+  .note{font-size:12.5px; color:var(--muted); line-height:1.9}
+  .settle-block{padding:13px 14px; margin-bottom:8px; border-radius:var(--radius-sm); background:var(--inset)}
+  .settle-block:last-child{margin-bottom:0}
+  .settle-block .settle{padding:0}
+  .pay-actions{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center}
+  .pay-btn{background:var(--ok); color:#fff; min-height:44px; padding:9px 16px; font-weight:800;
+           box-shadow:0 8px 16px rgba(31,157,99,.24)}
+  .receipt-btn{background:transparent; color:var(--accent); border:1.5px solid var(--accent);
+               min-height:44px; padding:9px 16px; font-weight:700}
   .pay-btn:disabled,.receipt-btn:disabled{opacity:.55}
-  .badge-pending{color:#b26a00; font-weight:700; font-size:13px}
-  .badge-paid{color:var(--ok); font-weight:700; font-size:13px}
-  .receipt-img{max-width:100%; border-radius:12px; margin-top:8px; display:block}
-  .pay-history{margin-top:10px}
-  .pay-history h3{font-size:14px; margin:10px 0 4px}
+  .badge-pending{color:var(--warn); font-weight:700; font-size:13px}
+  .badge-paid{color:var(--ok); font-weight:800; font-size:13px}
+  .receipt-img{max-width:100%; border-radius:var(--radius-sm); margin-top:10px; display:block}
+  .pay-history{margin-top:16px}
+  .pay-history h3{font-size:14px; font-weight:800; margin:0 2px 8px}
+  b,strong{font-weight:800}
+  @media (prefers-reduced-motion: reduce){
+    *{transition:none !important}
+    button:active,.chip:active{transform:none}
+  }
 </style>
 </head>
 <body>
-<h1>💸 دنگ و هزینه‌ها</h1>
-<p class="sub">هزینه رو ثبت کن، دنگ هر نفر و تسویه‌ها خودکار حساب می‌شن.</p>
+<header class="hero">
+  <h1>💸 دنگ و هزینه‌ها</h1>
+  <p class="sub">هزینه رو ثبت کن، دنگ هر نفر و تسویه‌ها خودکار حساب می‌شن.</p>
+</header>
 
 <section class="card">
   <h2>👥 اعضا</h2>
