@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>صندوق توسعه ملی آشاوین</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: var(--tg-theme-bg-color, #eef2f7);
+    --card: var(--tg-theme-secondary-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #17212b);
+    --muted: var(--tg-theme-hint-color, #707579);
+    --accent: #0e7a5f; --gold:#c9a227;
+    --accent-text: #ffffff;
+    --danger:#e53935; --ok:#1f9d63; --warn:#b26a00;
+    --radius:22px; --radius-sm:14px;
+    --line: rgba(127,127,127,.18);
+    --inset: rgba(127,127,127,.08);
+    --shadow: 0 10px 30px rgba(23,33,43,.08), 0 2px 6px rgba(23,33,43,.05);
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  body{margin:0 auto; max-width:640px;
+       padding:14px 14px calc(40px + env(safe-area-inset-bottom));
+       background:var(--bg); color:var(--text);
+       font-family:"Vazirmatn", Tahoma, system-ui, -apple-system, "Segoe UI", sans-serif;
+       font-size:15px; line-height:1.75}
+  .hero{position:relative; overflow:hidden; border-radius:26px; padding:22px 20px 18px;
+        margin-bottom:16px; color:#fff;
+        background:linear-gradient(135deg,#0b5c46,#0e7a5f 55%,#c9a227 145%);
+        box-shadow:0 14px 32px rgba(14,122,95,.30)}
+  .hero::after{content:""; position:absolute; inset:auto -40px -70px auto;
+        width:170px; height:170px; border-radius:50%; background:rgba(255,255,255,.14)}
+  h1{position:relative; z-index:1; font-size:24px; font-weight:900; margin:0; line-height:1.5}
+  .sub{position:relative; z-index:1; color:rgba(255,255,255,.9); font-size:13.5px; margin:4px 0 0}
+  .balance{position:relative; z-index:1; margin-top:16px}
+  .balance .lbl{font-size:13px; color:rgba(255,255,255,.85)}
+  .balance .amt{font-size:34px; font-weight:900; line-height:1.4}
+  .balance .amt small{font-size:15px; font-weight:700}
+  .stats{position:relative; z-index:1; display:flex; gap:8px; margin-top:12px}
+  .stat{flex:1; background:rgba(255,255,255,.16); border-radius:14px; padding:8px 10px; text-align:center}
+  .stat .v{font-weight:900; font-size:15px}
+  .stat .k{font-size:11.5px; color:rgba(255,255,255,.85)}
+  .goal{position:relative; z-index:1; margin-top:14px}
+  .goal .bar{height:10px; border-radius:999px; background:rgba(255,255,255,.25); overflow:hidden}
+  .goal .fill{height:100%; border-radius:999px; background:linear-gradient(90deg,#ffd95e,#c9a227);
+              transition:width .4s ease}
+  .goal .txt{font-size:12.5px; color:rgba(255,255,255,.92); margin-top:6px}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+        padding:18px 16px; margin-bottom:14px; box-shadow:var(--shadow)}
+  .card h2{font-size:16.5px; font-weight:800; margin:0 0 12px}
+  label{display:block; font-size:13px; font-weight:500; color:var(--muted); margin:14px 2px 6px}
+  input,select{width:100%; min-height:50px; padding:12px 14px;
+    border:1.5px solid var(--line); border-radius:var(--radius-sm);
+    background:var(--inset); color:var(--text); font:inherit; font-size:16px; outline:none;
+    transition:border-color .15s ease, box-shadow .15s ease, background .15s ease}
+  input::placeholder{color:var(--muted); opacity:.75}
+  input:focus,select:focus{border-color:var(--accent); background:transparent;
+    box-shadow:0 0 0 4px rgba(14,122,95,.16)}
+  input[type=file]{font-size:13px; padding:12px}
+  button{font:inherit; border:0; border-radius:var(--radius-sm); padding:11px 16px; cursor:pointer;
+         transition:transform .1s ease, opacity .15s ease, background .15s ease}
+  button:active{transform:scale(.97)}
+  button:disabled{opacity:.55}
+  .primary{width:100%; min-height:54px; margin-top:18px; font-size:16px; font-weight:800;
+           color:#fff; background:linear-gradient(135deg,#0b5c46,#0e7a5f 70%,#c9a227 150%);
+           box-shadow:0 10px 22px rgba(14,122,95,.28)}
+  .primary.expense{background:linear-gradient(135deg,#8a6d1a,#c9a227 80%,#e0b93c);
+           box-shadow:0 10px 22px rgba(201,162,39,.30)}
+  .ghost{background:transparent; color:var(--accent); font-weight:700; padding:8px 10px; border-radius:10px}
+  .danger{color:var(--danger)}
+  .row{display:flex; gap:8px; align-items:center}
+  .row input,.row select{flex:1; min-width:0}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:8px}
+  .chip{border:1.5px solid var(--line); background:var(--inset); border-radius:999px;
+        padding:6px 14px; min-height:38px; display:inline-flex; align-items:center;
+        cursor:pointer; user-select:none; font-weight:500; font-size:13.5px}
+  .chip:active{transform:scale(.96)}
+  .chip.on{background:var(--accent); color:#fff; border-color:var(--accent); font-weight:700}
+  .member{display:flex; justify-content:space-between; align-items:center; gap:10px;
+          padding:11px 14px; margin-bottom:8px; border-radius:var(--radius-sm); background:var(--inset)}
+  .member:last-child{margin-bottom:0}
+  .share{padding:11px 14px; margin-bottom:8px; border-radius:var(--radius-sm); background:var(--inset)}
+  .share:last-child{margin-bottom:0}
+  .share .top{display:flex; justify-content:space-between; gap:8px}
+  .share .bar{height:7px; border-radius:999px; background:var(--line); overflow:hidden; margin-top:8px}
+  .share .fill{height:100%; background:linear-gradient(90deg,var(--accent),var(--gold)); border-radius:999px}
+  .tx{padding:13px 14px; margin-bottom:8px; border-radius:var(--radius-sm); background:var(--inset)}
+  .tx:last-child{margin-bottom:0}
+  .tx .top{display:flex; justify-content:space-between; gap:8px; font-weight:800}
+  .tx .amt-in{color:var(--ok)} .tx .amt-out{color:var(--danger)}
+  .badge-pending{color:var(--warn); font-weight:700; font-size:12.5px}
+  .badge-confirmed{color:var(--ok); font-weight:700; font-size:12.5px}
+  .muted{color:var(--muted); font-size:13px}
+  .empty{color:var(--muted); text-align:center; padding:18px 12px;
+         border:1.5px dashed var(--line); border-radius:var(--radius-sm)}
+  .bank-card{display:flex; justify-content:space-between; align-items:center; gap:10px;
+             padding:13px 14px; margin-bottom:8px; border-radius:var(--radius-sm); background:var(--inset)}
+  .bank-card:last-child{margin-bottom:0}
+  .card-number{direction:ltr; unicode-bidi:isolate; text-align:right; font-size:14.5px;
+               font-variant-numeric:tabular-nums; letter-spacing:.6px; white-space:nowrap}
+  .copy-card{flex:0 0 auto; min-height:44px; background:var(--accent); color:#fff;
+             padding:9px 18px; font-weight:800; border-radius:12px}
+  .copy-card.copied{background:var(--ok)}
+  .note{font-size:12.5px; color:var(--muted); line-height:1.9}
+  .tx-actions{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center}
+  .approve-btn{background:var(--ok); color:#fff; min-height:42px; padding:8px 16px; font-weight:800}
+  .receipt-btn{background:transparent; color:var(--accent); border:1.5px solid var(--accent);
+               min-height:42px; padding:8px 16px; font-weight:700}
+  .receipt-img{max-width:100%; border-radius:var(--radius-sm); margin-top:10px; display:block}
+  b,strong{font-weight:800}
+  @media (prefers-reduced-motion: reduce){ *{transition:none !important} }
+</style>
+</head>
+<body>
+<header class="hero">
+  <h1>🏛️ صندوق توسعه ملی آشاوین</h1>
+  <p class="sub">پول می‌ریزیم توی صندوق، برای توسعه‌ی گروه خودمون خرجش می‌کنیم؛ همه‌چیز شفاف و جلوی چشم همه.</p>
+  <div class="balance">
+    <div class="lbl">موجودی صندوق</div>
+    <div class="amt" id="balanceAmt">۰ <small>تومان</small></div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="v" id="statIn">۰</div><div class="k">مجموع واریزها</div></div>
+    <div class="stat"><div class="v" id="statOut">۰</div><div class="k">خرج توسعه</div></div>
+    <div class="stat"><div class="v" id="statPending">۰</div><div class="k">در انتظار تأیید</div></div>
+  </div>
+  <div class="goal" id="goalBox"></div>
+</header>
+
+<section class="card">
+  <h2>💰 واریز به صندوق</h2>
+  <label for="depMember">کی واریز می‌کنه؟</label>
+  <select id="depMember"></select>
+  <label for="depAmount">مبلغ (تومان)</label>
+  <input id="depAmount" type="text" inputmode="numeric" placeholder="مثلاً: ۵۰۰٬۰۰۰" autocomplete="off">
+  <div class="chips" id="quickAmounts"></div>
+  <label for="depTitle">بابت چی؟ (اختیاری)</label>
+  <input id="depTitle" type="text" placeholder="مثلاً: واریز ماهانه" autocomplete="off">
+  <label for="depReceipt">رسید واریز (اختیاری)</label>
+  <input id="depReceipt" type="file" accept="image/*">
+  <button id="addDeposit" class="primary" type="button">ثبت واریز ✅</button>
+  <p class="note" id="depNote"></p>
+</section>
+
+<section class="card">
+  <h2>🚀 خرج از صندوق برای توسعه</h2>
+  <label for="expTitle">عنوان خرج</label>
+  <input id="expTitle" type="text" placeholder="مثلاً: سرور، دامنه، اشتراک ابزار…" autocomplete="off">
+  <label for="expAmount">مبلغ (تومان)</label>
+  <input id="expAmount" type="text" inputmode="numeric" placeholder="مثلاً: ۳۰۰٬۰۰۰" autocomplete="off">
+  <label for="expCategory">دسته‌بندی</label>
+  <select id="expCategory">
+    <option>سرور و دامنه</option>
+    <option>ابزار و اشتراک</option>
+    <option>سخت‌افزار</option>
+    <option>تبلیغات</option>
+    <option>متفرقه</option>
+  </select>
+  <label for="expMember">کی خرج کرده؟</label>
+  <select id="expMember"></select>
+  <label for="expNote">توضیح (اختیاری)</label>
+  <input id="expNote" type="text" placeholder="توضیح کوتاه…" autocomplete="off">
+  <label for="expReceipt">رسید / فاکتور (اختیاری)</label>
+  <input id="expReceipt" type="file" accept="image/*">
+  <button id="addExpense" class="primary expense" type="button">ثبت خرج 🧾</button>
+  <p class="note" id="expNoteText"></p>
+</section>
+
+<section class="card">
+  <h2>📊 سهم هر نفر از صندوق</h2>
+  <div id="shares"></div>
+</section>
+
+<section class="card">
+  <h2>💳 کارت واریز به صندوق</h2>
+  <div id="bankCards"></div>
+  <p class="note">برای واریز، روی «کپی» بزن؛ شماره بدون فاصله کپی می‌شه. بعدش واریزت رو بالا ثبت کن تا خزانه‌دار تأییدش کنه.</p>
+</section>
+
+<section class="card">
+  <h2>🗂 تراکنش‌های صندوق</h2>
+  <div class="chips" id="txFilter" style="margin:0 0 12px"></div>
+  <div id="transactions"></div>
+</section>
+
+<section class="card">
+  <h2>👥 اعضا، خزانه‌دار و هدف</h2>
+  <div id="members"></div>
+  <div class="row" style="margin-top:10px">
+    <input id="memberName" type="text" placeholder="اسم عضو جدید…" autocomplete="off">
+    <button id="addMember" class="ghost" type="button">➕ افزودن</button>
+  </div>
+  <div id="identityBox" style="margin-top:12px"></div>
+  <label for="treasurerSelect">🏦 خزانه‌دار صندوق (پول دست کیه و واریزها رو کی تأیید می‌کنه؟)</label>
+  <div class="row">
+    <select id="treasurerSelect"></select>
+    <button id="saveTreasurer" class="ghost" type="button">ثبت</button>
+  </div>
+  <label for="goalTitle">🎯 هدف جمع‌آوری (اختیاری)</label>
+  <input id="goalTitle" type="text" placeholder="مثلاً: خرید سرور جدید" autocomplete="off">
+  <label for="goalAmount">مبلغ هدف (تومان)</label>
+  <div class="row">
+    <input id="goalAmount" type="text" inputmode="numeric" placeholder="مثلاً: ۱۰٬۰۰۰٬۰۰۰" autocomplete="off">
+    <button id="saveGoal" class="ghost" type="button">ثبت هدف</button>
+    <button id="clearGoal" class="ghost danger" type="button">حذف</button>
+  </div>
+</section>
+
+<p class="note" style="text-align:center">
+  <span id="syncNote">داده‌ها فعلاً روی همین گوشی ذخیره می‌شن.</span>
+</p>
+
+<script>
+"use strict";
+/* ---------- Telegram ---------- */
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+const haptic = (type) => { try { tg && tg.HapticFeedback.notificationOccurred(type); } catch (e) {} };
+const alertBox = (msg) => { if (tg && tg.showAlert) tg.showAlert(msg); else alert(msg); };
+const confirmBox = (msg) => new Promise((resolve) => {
+  if (tg && tg.showConfirm) tg.showConfirm(msg, resolve);
+  else resolve(confirm(msg));
+});
+
+/* ---------- State ---------- */
+const KEY = "ashaving-fund-v1";
+function normalizeState(s) {
+  if (!Array.isArray(s.transactions)) s.transactions = [];
+  if (s.treasurerId === undefined) s.treasurerId = null;
+  if (s.goal === undefined) s.goal = null;
+  return s;
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) { const s = JSON.parse(raw); if (s && Array.isArray(s.members)) return normalizeState(s); }
+  } catch (e) {}
+  return { members: [], transactions: [], treasurerId: null, goal: null };
+}
+let state = load();
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  scheduleSync();
+}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+/* ---------- Shared fund sync (same Worker as the dong mini app) ---------- */
+const API_BASE = "https://dong-miniapp-api.0ca7zft5yy.workers.dev";
+let serverVersion = null;
+let syncTimer = null;
+let syncPending = false;
+let myMemberId = null;
+let claimedMemberIds = [];
+let identityLoaded = false;
+function applyIdentity(doc) {
+  if (!doc || !("myMemberId" in doc)) return;
+  myMemberId = doc.myMemberId || null;
+  claimedMemberIds = Array.isArray(doc.claimedMemberIds) ? doc.claimedMemberIds : [];
+  identityLoaded = true;
+}
+const syncEnabled = () => Boolean(API_BASE && tg && tg.initData);
+function setSyncNote(text) { const el = document.getElementById("syncNote"); if (el) el.textContent = text; }
+async function apiFetch(path, options) {
+  const res = await fetch(API_BASE + path, {
+    ...options,
+    headers: { Authorization: "tma " + tg.initData, "Content-Type": "application/json" },
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+function adoptRemote(doc) {
+  serverVersion = doc.version;
+  applyIdentity(doc);
+  state = normalizeState(doc.state);
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  render();
+}
+async function loadRemote() {
+  if (!syncEnabled()) return;
+  try {
+    const { status, data } = await apiFetch("/api/fund/state");
+    if (status !== 200) throw new Error("http " + status);
+    const remoteEmpty = !data.state.transactions.length && !data.state.treasurerId;
+    const localHasData = state.transactions.length > 0;
+    serverVersion = data.version;
+    applyIdentity(data);
+    if (remoteEmpty && localHasData && data.version === 0) {
+      await pushRemote();
+    } else {
+      adoptRemote(data);
+    }
+    setSyncNote("دفتر مشترک صندوق وصل است؛ تغییرات برای همه میاد 🔗");
+  } catch (e) {
+    setSyncNote("اتصال به دفتر مشترک صندوق نشد؛ فعلاً روی همین گوشی ذخیره می‌شه.");
+  }
+}
+async function pushRemote() {
+  if (!syncEnabled() || serverVersion === null) return;
+  syncPending = true;
+  try {
+    const { status, data } = await apiFetch("/api/fund/state", {
+      method: "PUT",
+      body: JSON.stringify({ version: serverVersion, state }),
+    });
+    if (status === 200) {
+      serverVersion = data.version;
+      applyIdentity(data);
+      setSyncNote("دفتر مشترک صندوق وصل است؛ تغییرات برای همه میاد 🔗");
+    } else if (status === 409 && data.state) {
+      adoptRemote(data);
+      alertBox("دفتر صندوق توسط یکی دیگه به‌روز شده بود؛ آخرین نسخه رو گرفتم.");
+    } else if (status === 403 && data.state) {
+      adoptRemote(data);
+      alertBox(data.error || "این تغییر مجاز نیست.");
+    } else {
+      throw new Error("http " + status);
+    }
+  } catch (e) {
+    setSyncNote("ذخیره روی دفتر مشترک نشد؛ روی گوشی ذخیره شد و دوباره تلاش می‌کنم.");
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(pushRemote, 10000);
+  } finally {
+    syncPending = false;
+  }
+}
+function scheduleSync() {
+  if (!syncEnabled() || serverVersion === null) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(pushRemote, 600);
+}
+setInterval(async () => {
+  if (!syncEnabled() || serverVersion === null || syncPending || document.hidden) return;
+  try {
+    const { status, data } = await apiFetch("/api/fund/state");
+    if (status === 200 && data.version > serverVersion) adoptRemote(data);
+    else if (status === 200 && "myMemberId" in data &&
+             (data.myMemberId !== myMemberId ||
+              (data.claimedMemberIds || []).join() !== claimedMemberIds.join())) {
+      applyIdentity(data); render();
+    }
+  } catch (e) {}
+}, 15000);
+
+async function claimIdentity() {
+  const select = document.getElementById("identitySelect");
+  const memberId = select && select.value;
+  if (!memberId) return alertBox("اول مشخص کن کدوم عضوی.");
+  if (!syncEnabled()) return alertBox("برای ثبت هویت، مینی‌اپ رو از داخل تلگرام باز کن.");
+  try {
+    const { status, data } = await apiFetch("/api/claim", {
+      method: "POST", body: JSON.stringify({ memberId }),
+    });
+    if (status !== 200) {
+      if (status === 409) loadRemote();
+      return alertBox(data.error || "ثبت هویت نشد؛ دوباره تلاش کن.");
+    }
+    applyIdentity(data);
+    render(); haptic("success");
+    alertBox("ثبت شد ✅ تو به‌عنوان «" + nameOf(memberId) + "» شناخته می‌شی.");
+  } catch (e) {
+    alertBox("ثبت هویت نشد؛ اتصالت رو چک کن و دوباره تلاش کن.");
+  }
+}
+
+/* ---------- Money helpers ---------- */
+const faNum = (n) => Math.round(n).toLocaleString("fa-IR");
+function parseAmount(str) {
+  const en = String(str || "")
+    .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+    .replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
+    .replace(/[^0-9]/g, "");
+  const n = parseInt(en, 10);
+  return Number.isFinite(n) ? n : 0;
+}
+const nameOf = (id) => { const m = state.members.find((x) => x.id === id); return m ? m.name : "عضو حذف‌شده"; };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const isTreasurer = () => Boolean(state.treasurerId) && myMemberId === state.treasurerId;
+
+function totals() {
+  let inSum = 0, outSum = 0, pending = 0;
+  for (const t of state.transactions) {
+    if (t.status === "pending") { pending += t.amount; continue; }
+    if (t.type === "deposit") inSum += t.amount; else outSum += t.amount;
+  }
+  return { inSum, outSum, pending, balance: inSum - outSum };
+}
+
+/* ---------- Bank cards (from the backend, never in this file) ---------- */
+const formatCardNumber = (n) => n.replace(/(\d{4})(?=\d)/g, "$1 ");
+function renderBankCards(cards) {
+  document.getElementById("bankCards").innerHTML = cards.map((c) =>
+    `<div class="bank-card"><div><b>${esc(c.name)}</b>` +
+    `<div class="card-number">${formatCardNumber(c.number)}</div></div>` +
+    `<button class="copy-card" data-copy-card="${c.number}" type="button">کپی</button></div>`).join("");
+}
+async function loadBankCards() {
+  const box = document.getElementById("bankCards");
+  if (!syncEnabled()) {
+    box.innerHTML = `<p class="note">برای دیدن شماره کارت، مینی‌اپ رو از داخل تلگرام باز کن.</p>`;
+    return;
+  }
+  box.innerHTML = `<p class="note">در حال گرفتن شماره کارت‌ها…</p>`;
+  try {
+    const { status, data } = await apiFetch("/api/cards");
+    if (status !== 200 || !Array.isArray(data.cards) || !data.cards.length) throw new Error("http " + status);
+    renderBankCards(data.cards);
+  } catch (e) {
+    box.innerHTML = `<p class="note">گرفتن شماره کارت‌ها از بک‌اند نشد؛ مینی‌اپ رو ببند و دوباره باز کن.</p>`;
+  }
+}
+async function copyCardNumber(btn) {
+  const number = btn.dataset.copyCard;
+  let copied = false;
+  try { await navigator.clipboard.writeText(number); copied = true; }
+  catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = number;
+    ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus(); ta.select();
+    try { copied = document.execCommand("copy"); } catch (err) {}
+    ta.remove();
+  }
+  if (!copied) return alertBox("کپی نشد؛ شماره رو دستی وارد کن:\n" + number);
+  const prev = btn.textContent;
+  btn.textContent = "کپی شد ✅";
+  btn.classList.add("copied");
+  haptic("success");
+  setTimeout(() => { btn.textContent = prev; btn.classList.remove("copied"); }, 1800);
+}
+
+/* ---------- Receipts (compressed here, stored by the backend) ---------- */
+const receiptCache = {};
+const openReceipts = new Set();
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const attempts = [[1280, 0.8], [960, 0.65], [720, 0.55]];
+      let dataUrl = "";
+      for (const [maxSide, quality] of attempts) {
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        dataUrl = canvas.toDataURL("image/jpeg", quality);
+        if (dataUrl.length <= 700000) break;
+      }
+      resolve(dataUrl);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("bad image")); };
+    img.src = url;
+  });
+}
+async function uploadReceipt(file) {
+  const image = await compressImage(file);
+  const { status, data } = await apiFetch("/api/receipts", {
+    method: "POST", body: JSON.stringify({ image }),
+  });
+  if (status !== 200 || !data.id) throw new Error("http " + status);
+  receiptCache[data.id] = image;
+  return data.id;
+}
+async function toggleReceipt(receiptId) {
+  if (openReceipts.has(receiptId)) { openReceipts.delete(receiptId); render(); return; }
+  if (!receiptCache[receiptId]) {
+    if (!syncEnabled()) return alertBox("برای دیدن رسید، مینی‌اپ رو از داخل تلگرام باز کن.");
+    try {
+      const { status, data } = await apiFetch("/api/receipts/" + receiptId);
+      if (status !== 200 || !data.image) throw new Error("http " + status);
+      receiptCache[receiptId] = data.image;
+    } catch (e) { return alertBox("گرفتن رسید نشد؛ دوباره تلاش کن."); }
+  }
+  openReceipts.add(receiptId);
+  render();
+}
+
+/* ---------- UI ---------- */
+const $ = (id) => document.getElementById(id);
+let txFilter = "all";
+
+function memberOptions(selectedId, placeholder) {
+  return (placeholder ? `<option value="">${placeholder}</option>` : "") +
+    state.members.map((m) =>
+      `<option value="${m.id}"${m.id === selectedId ? " selected" : ""}>${esc(m.name)}` +
+      (m.id === state.treasurerId ? " 🏦" : "") +
+      (m.id === myMemberId ? " (تو)" : "") + `</option>`).join("");
+}
+function refillSelect(id, placeholder) {
+  const el = $(id);
+  const prev = el.value || myMemberId || "";
+  el.innerHTML = memberOptions(prev, placeholder);
+  if (prev && state.members.some((m) => m.id === prev)) el.value = prev;
+}
+
+function render() {
+  const t = totals();
+  $("balanceAmt").innerHTML = faNum(t.balance) + " <small>تومان</small>";
+  $("balanceAmt").style.color = t.balance < 0 ? "#ffb3b0" : "";
+  $("statIn").textContent = faNum(t.inSum);
+  $("statOut").textContent = faNum(t.outSum);
+  $("statPending").textContent = faNum(t.pending);
+
+  /* goal */
+  if (state.goal && state.goal.amount > 0) {
+    const pct = Math.max(0, Math.min(100, Math.round((t.balance / state.goal.amount) * 100)));
+    $("goalBox").innerHTML =
+      `<div class="bar"><div class="fill" style="width:${pct}%"></div></div>` +
+      `<div class="txt">🎯 هدف: ${esc(state.goal.title)} — ${faNum(state.goal.amount)} تومان ` +
+      `(${faNum(pct)}٪ تأمین شده${t.balance >= state.goal.amount ? "؛ رسیدیم! 🎉" : ""})</div>`;
+  } else {
+    $("goalBox").innerHTML = "";
+  }
+
+  refillSelect("depMember");
+  refillSelect("expMember");
+  const treasurerPrev = $("treasurerSelect").value || state.treasurerId || "";
+  $("treasurerSelect").innerHTML = memberOptions(treasurerPrev, "— هنوز انتخاب نشده —");
+  $("treasurerSelect").value = treasurerPrev;
+
+  const treasurerName = state.treasurerId ? nameOf(state.treasurerId) : null;
+  $("depNote").textContent = treasurerName
+    ? (isTreasurer()
+        ? "تو خزانه‌داری 🏦 واریزی که ثبت کنی همون لحظه تأیید و وارد موجودی صندوق می‌شه."
+        : `واریز اول «در انتظار تأیید» می‌مونه تا ${treasurerName} (خزانه‌دار) تأییدش کنه؛ بعدش وارد موجودی صندوق می‌شه.`)
+    : "هنوز خزانه‌دار انتخاب نشده؛ پایین صفحه خزانه‌دار رو مشخص کنید تا واریزها با تأیید اون وارد صندوق بشن.";
+  $("expNoteText").textContent = treasurerName && !isTreasurer()
+    ? `خرجی که ثبت کنی «در انتظار تأیید» می‌مونه تا ${treasurerName} (خزانه‌دار) تأییدش کنه.`
+    : "خرج توسعه از موجودی صندوق کم می‌شه؛ رسید یا فاکتورش رو هم می‌تونی پیوست کنی.";
+
+  /* shares */
+  const perMember = state.members.map((m) => {
+    let confirmed = 0, pending = 0;
+    for (const tx of state.transactions) {
+      if (tx.type !== "deposit" || tx.memberId !== m.id) continue;
+      if (tx.status === "confirmed") confirmed += tx.amount; else pending += tx.amount;
+    }
+    return { member: m, confirmed, pending };
+  });
+  $("shares").innerHTML = state.members.length
+    ? perMember.map(({ member, confirmed, pending }) => {
+        const pct = t.inSum > 0 ? Math.round((confirmed / t.inSum) * 100) : 0;
+        return `<div class="share"><div class="top"><span><b>${esc(member.name)}</b>` +
+          (member.id === state.treasurerId ? ` <span class="muted">🏦 خزانه‌دار</span>` : "") +
+          (member.id === myMemberId ? ` <span class="muted">(تو)</span>` : "") +
+          `</span><span><b>${faNum(confirmed)}</b> تومان` +
+          (t.inSum > 0 ? ` <span class="muted">(${faNum(pct)}٪)</span>` : "") + `</span></div>` +
+          `<div class="bar"><div class="fill" style="width:${pct}%"></div></div>` +
+          (pending ? `<div class="badge-pending" style="margin-top:6px">⏳ ${faNum(pending)} تومان در انتظار تأیید خزانه‌دار</div>` : "") +
+          `</div>`;
+      }).join("")
+    : `<div class="empty">هنوز عضوی نیست؛ پایین صفحه اسم بچه‌ها رو اضافه کن 👇</div>`;
+
+  /* transactions */
+  const filters = [["all", "همه"], ["deposit", "💰 واریزها"], ["expense", "🚀 خرج‌ها"], ["pending", "⏳ در انتظار تأیید"]];
+  $("txFilter").innerHTML = filters.map(([key, label]) =>
+    `<button class="chip${txFilter === key ? " on" : ""}" data-filter="${key}" type="button">${label}</button>`).join("");
+  const list = [...state.transactions].reverse().filter((tx) =>
+    txFilter === "all" ? true :
+    txFilter === "pending" ? tx.status === "pending" : tx.type === txFilter);
+  $("transactions").innerHTML = list.length
+    ? list.map((tx) => {
+        const isDep = tx.type === "deposit";
+        const date = tx.at ? new Date(tx.at).toLocaleDateString("fa-IR") : "";
+        const canApprove = tx.status === "pending" && (isTreasurer() || !state.treasurerId);
+        const canDelete = tx.status === "pending"
+          ? (isTreasurer() || !state.treasurerId || myMemberId === tx.createdByMemberId || myMemberId === tx.memberId)
+          : (isTreasurer() || !state.treasurerId);
+        return `<div class="tx"><div class="top">` +
+          `<span>${isDep ? "💰" : "🚀"} ${esc(tx.title)}</span>` +
+          `<span class="${isDep ? "amt-in" : "amt-out"}">${isDep ? "+" : "−"}${faNum(tx.amount)} تومان</span></div>` +
+          `<div class="muted">${isDep ? "واریز " + esc(nameOf(tx.memberId)) : esc(tx.category || "خرج توسعه") + " — توسط " + esc(nameOf(tx.memberId))}` +
+          (date ? " • " + date : "") +
+          (tx.note ? " • " + esc(tx.note) : "") + `</div>` +
+          (tx.status === "pending"
+            ? `<div class="badge-pending">⏳ در انتظار تأیید خزانه‌دار — هنوز توی موجودی حساب نشده</div>`
+            : `<div class="badge-confirmed">✅ تأییدشده</div>`) +
+          `<div class="tx-actions">` +
+          (canApprove ? `<button class="approve-btn" data-approve="${tx.id}" type="button">تأیید کن ✅</button>` : "") +
+          (tx.receiptId ? `<button class="receipt-btn" data-receipt="${tx.receiptId}" type="button">${openReceipts.has(tx.receiptId) ? "بستن رسید" : "دیدن رسید 🧾"}</button>` : "") +
+          (canDelete ? `<button class="ghost danger" data-del-tx="${tx.id}" type="button">حذف</button>` : "") +
+          `</div>` +
+          (tx.receiptId && openReceipts.has(tx.receiptId) && receiptCache[tx.receiptId]
+            ? `<img class="receipt-img" src="${receiptCache[tx.receiptId]}" alt="رسید">` : "") +
+          `</div>`;
+      }).join("")
+    : `<div class="empty">${state.transactions.length ? "توی این دسته چیزی نیست." : "هنوز تراکنشی نیست؛ اولین واریز رو ثبت کنید تا صندوق جون بگیره 🏛️"}</div>`;
+
+  /* members + identity */
+  $("members").innerHTML = state.members.length
+    ? state.members.map((m) =>
+        `<div class="member"><span>${esc(m.name)}` +
+        (m.id === state.treasurerId ? ` <span class="muted">🏦 خزانه‌دار</span>` : "") +
+        (m.id === myMemberId ? ` <span class="muted">(تو)</span>`
+          : claimedMemberIds.includes(m.id) ? ` <span class="muted">🔗</span>` : "") +
+        `</span><button class="ghost danger" data-del-member="${m.id}" type="button">حذف</button></div>`).join("")
+    : `<div class="empty">هنوز عضوی نیست؛ اسم بچه‌ها رو اضافه کن 👆</div>`;
+
+  const identityBox = $("identityBox");
+  if (!syncEnabled()) {
+    identityBox.innerHTML = `<p class="note">برای مشخص کردن «من کی‌ام»، مینی‌اپ رو از داخل تلگرام باز کن.</p>`;
+  } else if (!state.members.length) {
+    identityBox.innerHTML = "";
+  } else if (!identityLoaded) {
+    identityBox.innerHTML = `<p class="note">در حال گرفتن وضعیت اتصال اکانت…</p>`;
+  } else {
+    const prevIdentity = ($("identitySelect") || {}).value || myMemberId || "";
+    identityBox.innerHTML =
+      `<label for="identitySelect">🙋 من کی‌ام؟</label>` +
+      `<div class="row"><select id="identitySelect">` +
+      `<option value="">— انتخاب کن —</option>` +
+      state.members.map((m) => {
+        const claimedByOther = claimedMemberIds.includes(m.id) && m.id !== myMemberId;
+        return `<option value="${m.id}"${claimedByOther ? " disabled" : ""}>${esc(m.name)}` +
+          (m.id === myMemberId ? " (تو)" : claimedByOther ? " 🔗" : "") + `</option>`;
+      }).join("") +
+      `</select><button class="ghost" data-claim-identity type="button">${myMemberId ? "تغییر" : "ثبت «من اینم»"}</button></div>` +
+      `<p class="note">${myMemberId
+        ? "اکانت تلگرامت به «" + esc(nameOf(myMemberId)) + "» وصل است."
+        : "یک بار مشخص کن کدوم عضوی تا واریزها و تأییدها به اسم خودت ثبت بشن."}</p>`;
+    if (prevIdentity) $("identitySelect").value = prevIdentity;
+  }
+}
+
+/* ---------- Actions ---------- */
+async function addTransaction(type) {
+  const isDep = type === "deposit";
+  const memberId = $(isDep ? "depMember" : "expMember").value;
+  const amount = parseAmount($(isDep ? "depAmount" : "expAmount").value);
+  if (!state.members.length) return alertBox("اول پایین صفحه اعضا رو اضافه کن.");
+  if (!memberId) return alertBox(isDep ? "مشخص کن کی واریز می‌کنه." : "مشخص کن کی خرج کرده.");
+  if (!amount) return alertBox("مبلغ رو درست وارد کن.");
+  const title = isDep
+    ? ($("depTitle").value.trim() || "واریز به صندوق")
+    : $("expTitle").value.trim();
+  if (!isDep && !title) return alertBox("عنوان خرج رو بنویس.");
+  if (!isDep && amount > totals().balance) {
+    const ok = await confirmBox(
+      "این خرج از موجودی صندوق (" + faNum(totals().balance) + " تومان) بیشتره و موجودی منفی می‌شه. باز هم ثبت کنم؟");
+    if (!ok) return;
+  }
+  const btn = $(isDep ? "addDeposit" : "addExpense");
+  const fileInput = $(isDep ? "depReceipt" : "expReceipt");
+  btn.disabled = true;
+  try {
+    let receiptId;
+    if (fileInput.files && fileInput.files[0]) {
+      if (!syncEnabled()) throw new Error("receipt needs telegram");
+      receiptId = await uploadReceipt(fileInput.files[0]);
+    }
+    /* Confirmed at once only when the treasurer records it (or no
+       treasurer is set yet / offline single-phone use). */
+    const confirmed = !syncEnabled() || !state.treasurerId || isTreasurer();
+    const tx = {
+      id: uid(), type, memberId, title, amount,
+      status: confirmed ? "confirmed" : "pending",
+      createdByMemberId: myMemberId || null,
+      at: Date.now(),
+    };
+    if (!isDep) {
+      tx.category = $("expCategory").value;
+      const note = $("expNote").value.trim();
+      if (note) tx.note = note;
+    }
+    if (receiptId) tx.receiptId = receiptId;
+    state.transactions.push(tx);
+    save(); render(); haptic("success");
+    $(isDep ? "depAmount" : "expAmount").value = "";
+    if (isDep) $("depTitle").value = ""; else { $("expTitle").value = ""; $("expNote").value = ""; }
+    fileInput.value = "";
+    alertBox(confirmed
+      ? (isDep ? "واریز ثبت و وارد صندوق شد 🏛️" : "خرج توسعه ثبت شد 🚀")
+      : "ثبت شد ⏳ بعد از تأیید خزانه‌دار وارد موجودی صندوق می‌شه.");
+  } catch (e) {
+    alertBox("ثبت نشد؛ رسید یا اتصال رو چک کن و دوباره تلاش کن.");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.addEventListener("click", async (ev) => {
+  const el = ev.target.closest("[data-copy-card],[data-filter],[data-approve],[data-receipt],[data-del-tx],[data-del-member],[data-claim-identity],[data-quick]");
+  if (!el) return;
+  if (el.dataset.copyCard) return copyCardNumber(el);
+  if (el.dataset.filter) { txFilter = el.dataset.filter; return render(); }
+  if (el.dataset.quick) { $("depAmount").value = faNum(Number(el.dataset.quick)); return; }
+  if (el.hasAttribute("data-claim-identity")) return claimIdentity();
+  if (el.dataset.receipt) return toggleReceipt(el.dataset.receipt);
+  if (el.dataset.approve) {
+    const tx = state.transactions.find((x) => x.id === el.dataset.approve);
+    if (tx) { tx.status = "confirmed"; save(); render(); haptic("success"); }
+    return;
+  }
+  if (el.dataset.delTx) {
+    const tx = state.transactions.find((x) => x.id === el.dataset.delTx);
+    if (!tx) return;
+    const ok = await confirmBox(
+      (tx.status === "pending" ? "این تراکنش در انتظار تأیید" : "این تراکنش تأییدشده") +
+      " («" + tx.title + "» — " + faNum(tx.amount) + " تومان) حذف بشه؟");
+    if (!ok) return;
+    state.transactions = state.transactions.filter((x) => x.id !== tx.id);
+    save(); render();
+    return;
+  }
+  if (el.dataset.delMember) {
+    const m = state.members.find((x) => x.id === el.dataset.delMember);
+    if (!m) return;
+    if (state.transactions.some((x) => x.memberId === m.id)) {
+      return alertBox("«" + m.name + "» توی صندوق تراکنش داره؛ برای حفظ شفافیت صندوق نمی‌شه حذفش کرد.");
+    }
+    const ok = await confirmBox("«" + m.name + "» از اعضای صندوق حذف بشه؟");
+    if (!ok) return;
+    state.members = state.members.filter((x) => x.id !== m.id);
+    if (state.treasurerId === m.id) state.treasurerId = null;
+    save(); render();
+  }
+});
+
+$("addDeposit").addEventListener("click", () => addTransaction("deposit"));
+$("addExpense").addEventListener("click", () => addTransaction("expense"));
+$("addMember").addEventListener("click", () => {
+  const name = $("memberName").value.trim();
+  if (!name) return alertBox("اسم عضو رو بنویس.");
+  if (state.members.some((m) => m.name === name)) return alertBox("این اسم قبلاً هست.");
+  state.members.push({ id: uid(), name });
+  $("memberName").value = "";
+  save(); render(); haptic("success");
+});
+$("saveTreasurer").addEventListener("click", async () => {
+  const id = $("treasurerSelect").value || null;
+  if (state.treasurerId && !isTreasurer() && syncEnabled()) {
+    return alertBox("فقط خزانه‌دار فعلی (" + nameOf(state.treasurerId) + ") می‌تونه خزانه‌داری رو به یکی دیگه بده.");
+  }
+  if (id === state.treasurerId) return alertBox(id ? "خزانه‌دار همین حالا «" + nameOf(id) + "» است." : "خزانه‌دار هنوز انتخاب نشده.");
+  const ok = await confirmBox(id
+    ? "«" + nameOf(id) + "» بشه خزانه‌دار صندوق؟ از این به بعد واریزها و خرج‌ها با تأیید اون وارد موجودی می‌شن."
+    : "خزانه‌دار حذف بشه؟ اون‌وقت تراکنش‌ها بدون تأیید وارد موجودی می‌شن.");
+  if (!ok) { render(); return; }
+  state.treasurerId = id;
+  save(); render(); haptic("success");
+});
+$("saveGoal").addEventListener("click", () => {
+  const title = $("goalTitle").value.trim();
+  const amount = parseAmount($("goalAmount").value);
+  if (!title || !amount) return alertBox("عنوان و مبلغ هدف رو کامل وارد کن.");
+  state.goal = { title, amount };
+  save(); render(); haptic("success");
+  alertBox("هدف صندوق ثبت شد 🎯");
+});
+$("clearGoal").addEventListener("click", () => {
+  if (!state.goal) return;
+  state.goal = null;
+  $("goalTitle").value = ""; $("goalAmount").value = "";
+  save(); render();
+});
+
+/* quick amounts + live thousand separators */
+$("quickAmounts").innerHTML = [100000, 200000, 500000, 1000000, 2000000]
+  .map((n) => `<button class="chip" data-quick="${n}" type="button">${faNum(n)}</button>`).join("");
+for (const id of ["depAmount", "expAmount", "goalAmount"]) {
+  $(id).addEventListener("input", (ev) => {
+    const n = parseAmount(ev.target.value);
+    ev.target.value = n ? faNum(n) : "";
+  });
+}
+
+render();
+loadRemote();
+loadBankCards();
+</script>
+</body>
+</html>

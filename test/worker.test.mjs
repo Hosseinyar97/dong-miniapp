@@ -326,3 +326,85 @@ test("receipt deletion is limited to uploader or payment parties", async () => {
   res = await worker.fetch(req("DELETE", `/api/receipts/${id}`, initH), env);
   assert.equal(res.status, 200);
 });
+
+/* ---- صندوق توسعه ملی آشاوین (fund) ---- */
+const aliUser = { id: 222, first_name: "Ali", username: "ali" };
+const fundSeed = {
+  members: [{ id: "a", name: "حسین" }, { id: "b", name: "علی" }],
+  transactions: [], treasurerId: "a", goal: { title: "سرور گروه", amount: 5000000 },
+};
+
+test("fund: members seeded from dong ledger, separate state round-trip", async () => {
+  const env = makeEnv();
+  const init = await makeInitData(hossein);
+  await worker.fetch(req("PUT", "/api/state", init, { version: 0, state: state1 }), env);
+  let res = await worker.fetch(req("GET", "/api/fund/state", init), env);
+  assert.equal(res.status, 200);
+  let doc = await res.json();
+  assert.equal(doc.version, 0);
+  assert.deepEqual(doc.state.members, state1.members);
+  assert.deepEqual(doc.state.transactions, []);
+
+  res = await worker.fetch(req("PUT", "/api/fund/state", init,
+    { version: 0, state: fundSeed }), env);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).version, 1);
+
+  // dong ledger untouched by the fund write
+  doc = await (await worker.fetch(req("GET", "/api/state", init), env)).json();
+  assert.deepEqual(doc.state, state1);
+});
+
+test("fund: only the treasurer confirms deposits/expenses", async () => {
+  const env = makeEnv();
+  const initH = await makeInitData(hossein);
+  const initA = await makeInitData(aliUser);
+  await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 0, state: fundSeed }), env);
+  // claim identities: hossein=a (treasurer), ali=b
+  await worker.fetch(req("POST", "/api/claim", initH, { memberId: "a" }), env);
+  await worker.fetch(req("POST", "/api/claim", initA, { memberId: "b" }), env);
+
+  const deposit = { id: "t1", type: "deposit", memberId: "b", title: "واریز ماهانه",
+    amount: 1000000, status: "pending", createdByMemberId: "b", at: 1 };
+  // ali cannot record his own deposit as already confirmed
+  let res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 1, state: { ...fundSeed,
+      transactions: [{ ...deposit, status: "confirmed" }] } }), env);
+  assert.equal(res.status, 403);
+  // pending is fine
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 1, state: { ...fundSeed, transactions: [deposit] } }), env);
+  assert.equal(res.status, 200);
+  // ali cannot confirm it himself
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 2, state: { ...fundSeed,
+      transactions: [{ ...deposit, status: "confirmed" }] } }), env);
+  assert.equal(res.status, 403);
+  // treasurer confirms
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 2, state: { ...fundSeed,
+      transactions: [{ ...deposit, status: "confirmed" }] } }), env);
+  assert.equal(res.status, 200);
+  // ali cannot delete the confirmed deposit, nor take over as treasurer
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 3, state: { ...fundSeed, transactions: [] } }), env);
+  assert.equal(res.status, 403);
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 3, state: { ...fundSeed, treasurerId: "b",
+      transactions: [{ ...deposit, status: "confirmed" }] } }), env);
+  assert.equal(res.status, 403);
+});
+
+test("fund: rejects malformed fund state and stale versions", async () => {
+  const env = makeEnv();
+  const init = await makeInitData(hossein);
+  let res = await worker.fetch(req("PUT", "/api/fund/state", init,
+    { version: 0, state: { members: [], transactions: [{ id: "x" }] } }), env);
+  assert.equal(res.status, 400);
+  await worker.fetch(req("PUT", "/api/fund/state", init,
+    { version: 0, state: fundSeed }), env);
+  res = await worker.fetch(req("PUT", "/api/fund/state", init,
+    { version: 0, state: fundSeed }), env);
+  assert.equal(res.status, 409);
+});

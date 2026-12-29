@@ -4,6 +4,10 @@
  *   GET  /api/state   -> { version, state, updatedAt, myMemberId,
  *                          claimedMemberIds }
  *   PUT  /api/state   body { version, state } -> { version } | 409 on conflict
+ *   GET  /api/fund/state -> same shape, for «صندوق توسعه ملی آشاوین»
+ *                          (fund.html); separate KV key "fund-state",
+ *                          members seeded from the dong ledger.
+ *   PUT  /api/fund/state body { version, state } -> { version } | 409
  *   GET  /api/me      -> { id, username, first_name, memberId }
  *   POST /api/claim   body { memberId } -> link this Telegram account to
  *                        that ledger member ("من فلانی‌ام"); one account
@@ -155,6 +159,121 @@ async function readLedger(env) {
   return { version: 0, state: { members: [], expenses: [] }, updatedAt: null };
 }
 
+/* ---- «صندوق توسعه ملی آشاوین» (group development fund) ----
+ * state: { members, treasurerId, goal: {title, amount} | null,
+ *          transactions: [{ id, type: "deposit" | "expense", memberId,
+ *            title, amount, category?, note?, receiptId?,
+ *            status: "confirmed" | "pending", at?, createdByMemberId? }] }
+ * Balance = confirmed deposits - confirmed expenses. When a treasurer
+ * (خزانه‌دار, the member holding the money) is set, a transaction
+ * recorded by anyone else starts "pending" and only the treasurer may
+ * confirm it; recorded by the treasurer it is confirmed at once. With
+ * no treasurer set, transactions confirm immediately. */
+function validFundState(s) {
+  if (!s || !Array.isArray(s.members) || !Array.isArray(s.transactions)) return false;
+  if (s.members.length > 100 || s.transactions.length > 5000) return false;
+  const memberIds = new Set();
+  for (const m of s.members) {
+    if (!m || !isStr(m.id, 64) || !isStr(m.name, 100) || !m.name.trim()) return false;
+    if (memberIds.has(m.id)) return false;
+    memberIds.add(m.id);
+  }
+  if (s.treasurerId !== undefined && s.treasurerId !== null && !isStr(s.treasurerId, 64)) return false;
+  if (s.goal !== undefined && s.goal !== null) {
+    if (!isStr(s.goal.title, 200) || !Number.isInteger(s.goal.amount) ||
+        s.goal.amount <= 0 || s.goal.amount > 1e12) return false;
+  }
+  const txIds = new Set();
+  for (const t of s.transactions) {
+    if (!t || !isStr(t.id, 64) || txIds.has(t.id)) return false;
+    txIds.add(t.id);
+    if (t.type !== "deposit" && t.type !== "expense") return false;
+    if (!isStr(t.memberId, 64) || !isStr(t.title, 200)) return false;
+    if (!Number.isInteger(t.amount) || t.amount <= 0 || t.amount > 1e12) return false;
+    if (t.status !== "confirmed" && t.status !== "pending") return false;
+    if (t.category !== undefined && !isStr(t.category, 100)) return false;
+    if (t.note !== undefined && !isStr(t.note, 500)) return false;
+    if (t.receiptId !== undefined && !isStr(t.receiptId, 64)) return false;
+    if (t.createdByMemberId !== undefined && t.createdByMemberId !== null &&
+        !isStr(t.createdByMemberId, 64)) return false;
+    if (t.at !== undefined && !(typeof t.at === "number" && Number.isFinite(t.at))) return false;
+  }
+  return true;
+}
+
+async function readFund(env) {
+  const raw = await env.DONG_KV.get("fund-state");
+  if (raw) {
+    try {
+      const doc = JSON.parse(raw);
+      if (doc && Number.isInteger(doc.version) && validFundState(doc.state)) return doc;
+    } catch { /* fall through to seeded empty fund */ }
+  }
+  /* First run: seed the fund with the dong ledger's members (same ids,
+     so Telegram identity links carry over). */
+  const ledger = await readLedger(env);
+  return {
+    version: 0,
+    state: {
+      members: ledger.state.members.map((m) => ({ id: m.id, name: m.name })),
+      transactions: [], treasurerId: null, goal: null,
+    },
+    updatedAt: null,
+  };
+}
+
+/* Fund change rule, enforced on every write (see header above).
+   Recorded transactions are immutable except pending -> confirmed by
+   the treasurer; a pending transaction may be removed by the treasurer,
+   its recorder, or (for a deposit) the depositor; a confirmed one only
+   by the treasurer. The treasurer role itself may be handed over only
+   by the current treasurer (or set by anyone while unset). */
+function fundChangeError(currentState, newState, myMemberId, isInitialImport = false) {
+  const treasurerId = currentState.treasurerId || null;
+  if (!isInitialImport && (newState.treasurerId || null) !== treasurerId &&
+      treasurerId && myMemberId !== treasurerId) {
+    return "فقط خزانه‌دار فعلی می‌تونه خزانه‌داری رو به یکی دیگه بده.";
+  }
+  const current = new Map((currentState.transactions || []).map((t) => [t.id, t]));
+  for (const t of newState.transactions || []) {
+    if (!isInitialImport && !current.has(t.id) && t.status === "confirmed" &&
+        treasurerId && myMemberId !== treasurerId) {
+      return "تراکنش اول «در انتظار تأیید خزانه‌دار» ثبت می‌شه و بعد از تأیید اون توی موجودی صندوق حساب می‌شه.";
+    }
+  }
+  const next = new Map((newState.transactions || []).map((t) => [t.id, t]));
+  for (const t of currentState.transactions || []) {
+    const q = next.get(t.id);
+    if (!q) {
+      if (t.status === "confirmed") {
+        if (treasurerId && myMemberId !== treasurerId) {
+          return "تراکنش تأییدشده رو فقط خزانه‌دار می‌تونه حذف کنه.";
+        }
+      } else if (treasurerId && myMemberId !== treasurerId &&
+                 myMemberId !== t.createdByMemberId && myMemberId !== t.memberId) {
+        return "فقط خزانه‌دار یا ثبت‌کننده می‌تونه این تراکنش در انتظار رو حذف کنه.";
+      }
+      continue;
+    }
+    if (q.type !== t.type || q.memberId !== t.memberId || q.title !== t.title ||
+        q.amount !== t.amount || (q.receiptId || null) !== (t.receiptId || null) ||
+        (q.category || null) !== (t.category || null) ||
+        (q.note || null) !== (t.note || null) ||
+        (q.createdByMemberId || null) !== (t.createdByMemberId || null)) {
+      return "مشخصات تراکنش ثبت‌شده قابل تغییر نیست.";
+    }
+    if (q.status !== t.status) {
+      if (t.status !== "pending" || q.status !== "confirmed") {
+        return "وضعیت این تراکنش قابل تغییر نیست.";
+      }
+      if (treasurerId && myMemberId !== treasurerId) {
+        return "فقط خزانه‌دار می‌تونه این تراکنش رو تأیید کنه.";
+      }
+    }
+  }
+  return null;
+}
+
 /* Telegram-account <-> member links, kept apart from the editable state. */
 async function readIdentities(env) {
   try {
@@ -267,8 +386,11 @@ export default {
       try { body = await request.json(); } catch { return json({ error: "bad json" }, 400); }
       const memberId = body && body.memberId;
       if (!isStr(memberId, 64) || !memberId) return json({ error: "bad memberId" }, 400);
-      const [ledger, identities] = await Promise.all([readLedger(env), readIdentities(env)]);
-      if (!ledger.state.members.some((m) => m.id === memberId)) {
+      const [ledger, fund, identities] = await Promise.all(
+        [readLedger(env), readFund(env), readIdentities(env)]);
+      const knownState = ledger.state.members.some((m) => m.id === memberId)
+        ? ledger.state : fund.state;
+      if (!knownState.members.some((m) => m.id === memberId)) {
         return json({ error: "این عضو توی دفتر نیست؛ مینی‌اپ رو ببند و دوباره باز کن." }, 404);
       }
       const owner = identities.byMember[memberId];
@@ -280,7 +402,7 @@ export default {
       identities.byUser[String(user.id)] = memberId;
       identities.byMember[memberId] = user.id;
       await env.DONG_KV.put("identities", JSON.stringify(identities));
-      return json({ ok: true, ...identityInfo(identities, ledger.state, user.id) });
+      return json({ ok: true, ...identityInfo(identities, knownState, user.id) });
     }
 
     if (url.pathname === "/api/cards" && request.method === "GET") {
@@ -373,6 +495,41 @@ export default {
         updatedBy: user.id,
       };
       await env.DONG_KV.put("state", JSON.stringify(doc));
+      return json({
+        version: doc.version, updatedAt: doc.updatedAt,
+        ...identityInfo(identities, doc.state, user.id),
+      });
+    }
+
+    if (url.pathname === "/api/fund/state" && request.method === "GET") {
+      const [fund, identities] = await Promise.all([readFund(env), readIdentities(env)]);
+      return json({ ...fund, ...identityInfo(identities, fund.state, user.id) });
+    }
+
+    if (url.pathname === "/api/fund/state" && request.method === "PUT") {
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "bad json" }, 400); }
+      if (!body || !Number.isInteger(body.version) || !validFundState(body.state)) {
+        return json({ error: "bad state" }, 400);
+      }
+      if (JSON.stringify(body.state).length > 262144) return json({ error: "state too large" }, 413);
+      const [current, identities] = await Promise.all([readFund(env), readIdentities(env)]);
+      const info = identityInfo(identities, current.state, user.id);
+      if (body.version !== current.version) {
+        return json({ error: "version conflict", ...current, ...info }, 409);
+      }
+      const changeError = fundChangeError(
+        current.state, body.state, info.myMemberId, current.version === 0);
+      if (changeError) {
+        return json({ error: changeError, ...current, ...info }, 403);
+      }
+      const doc = {
+        version: current.version + 1,
+        state: body.state,
+        updatedAt: new Date().toISOString(),
+        updatedBy: user.id,
+      };
+      await env.DONG_KV.put("fund-state", JSON.stringify(doc));
       return json({
         version: doc.version, updatedAt: doc.updatedAt,
         ...identityInfo(identities, doc.state, user.id),
