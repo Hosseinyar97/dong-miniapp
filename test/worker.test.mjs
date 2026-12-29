@@ -273,6 +273,48 @@ test("only the recipient can approve a pending receipt payment", async () => {
   assert.equal(res.status, 200); // payer cancelled
 });
 
+test("direct payment without receipt also needs the recipient's approval", async () => {
+  const env = makeEnv();
+  const initH = await makeInitData(hossein); // member a (recipient)
+  const initA = await makeInitData(ali);     // member b (payer)
+  const initT = await makeInitData(third);   // unclaimed
+  await worker.fetch(req("PUT", "/api/state", initH, { version: 0, state: state1 }), env);
+  await worker.fetch(req("POST", "/api/claim", initH, { memberId: "a" }), env);
+  await worker.fetch(req("POST", "/api/claim", initA, { memberId: "b" }), env);
+
+  const paid = {
+    ...state1,
+    payments: [{ id: "p1", fromId: "b", toId: "a", amount: 225000, status: "paid", at: 2 }],
+  };
+  // Neither the payer nor a third party can record it already-confirmed.
+  assert.equal((await worker.fetch(
+    req("PUT", "/api/state", initA, { version: 1, state: paid }), env)).status, 403);
+  assert.equal((await worker.fetch(
+    req("PUT", "/api/state", initT, { version: 1, state: paid }), env)).status, 403);
+
+  // The payer records it pending; only the recipient can approve it.
+  const pending = {
+    ...state1,
+    payments: [{ ...paid.payments[0], status: "pending" }],
+  };
+  let res = await worker.fetch(req("PUT", "/api/state", initA, { version: 1, state: pending }), env);
+  assert.equal(res.status, 200); // version 2
+  assert.equal((await worker.fetch(
+    req("PUT", "/api/state", initA, { version: 2, state: paid }), env)).status, 403);
+  res = await worker.fetch(req("PUT", "/api/state", initH, { version: 2, state: paid }), env);
+  assert.equal(res.status, 200); // version 3
+
+  // The recipient recording a payment themselves confirms it at once.
+  const paidByRecipient = {
+    ...paid,
+    payments: [...paid.payments,
+      { id: "p2", fromId: "b", toId: "a", amount: 1000, status: "paid", at: 3 }],
+  };
+  res = await worker.fetch(
+    req("PUT", "/api/state", initH, { version: 3, state: paidByRecipient }), env);
+  assert.equal(res.status, 200);
+});
+
 test("receipt deletion is limited to uploader or payment parties", async () => {
   const env = makeEnv();
   const initH = await makeInitData(hossein);

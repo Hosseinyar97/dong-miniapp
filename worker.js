@@ -21,16 +21,20 @@
  * Payment status lives in state.payments (optional, for old ledgers):
  *   { id, fromId, toId, amount, status: "paid" | "pending",
  *     receiptId?, at? }
- * "paid" = confirmed (no receipt, or receipt approved); "pending" =
- * receipt attached, waiting for approval. Only the receipt id is kept
- * in state; the image itself is fetched separately when viewed.
+ * "paid" = confirmed by the recipient; "pending" = recorded (with or
+ * without a receipt) and waiting for the recipient's approval. Only
+ * the receipt id is kept in state; the image itself is fetched
+ * separately when viewed.
  *
  * Identity links live outside the shared state (KV key "identities":
  * { byUser: {telegramId: memberId}, byMember: {memberId: telegramId} })
  * so editing the ledger cannot forge who someone is. A pending payment
  * may be approved (pending -> paid) only by the recipient (toId), and
  * rejected (removed while pending) only by the recipient or cancelled
- * by the payer (fromId); recorded payments are otherwise immutable.
+ * by the payer (fromId); a brand-new payment may enter directly as
+ * "paid" only when the recipient records it (that recording is the
+ * approval), otherwise it must start "pending". Recorded payments
+ * are otherwise immutable.
  *
  * Auth: header  Authorization: tma <initData>
  *       validated with the bot token (secret BOT_TOKEN) per Telegram docs.
@@ -174,12 +178,22 @@ function identityInfo(identities, state, userId) {
   return { myMemberId, claimedMemberIds };
 }
 
-/* Receipt approval rule, enforced on every state write: only the
-   recipient may approve a pending payment; only the recipient may
-   reject it (the payer may cancel their own); a recorded payment's
-   parties/amount/receipt never change. Returns a Persian error for
-   the client, or null when the change is allowed. */
-function paymentChangeError(currentState, newState, myMemberId) {
+/* Payment approval rule, enforced on every state write: only the
+   recipient may approve a payment — a new payment recorded by anyone
+   else (with or without a receipt) must start "pending", and only
+   the recipient may move it to "paid" or reject it (the payer may
+   cancel their own pending payment); a recorded payment's
+   parties/amount/receipt never change. The one exception is the
+   initial import (no ledger yet, so no identity could be claimed):
+   it may carry payments that were already confirmed on the phone.
+   Returns a Persian error for the client, or null when allowed. */
+function paymentChangeError(currentState, newState, myMemberId, isInitialImport = false) {
+  const current = new Map((currentState.payments || []).map((p) => [p.id, p]));
+  for (const p of newState.payments || []) {
+    if (!isInitialImport && !current.has(p.id) && p.status === "paid" && myMemberId !== p.toId) {
+      return "فقط گیرنده‌ی پول می‌تونه پرداخت رو تأیید کنه؛ پرداخت باید اول در انتظار تأیید ثبت بشه.";
+    }
+  }
   const next = new Map((newState.payments || []).map((p) => [p.id, p]));
   for (const p of currentState.payments || []) {
     const q = next.get(p.id);
@@ -198,7 +212,7 @@ function paymentChangeError(currentState, newState, myMemberId) {
         return "وضعیت این پرداخت قابل تغییر نیست.";
       }
       if (myMemberId !== p.toId) {
-        return "فقط گیرنده‌ی پول می‌تونه رسید رو تأیید کنه.";
+        return "فقط گیرنده‌ی پول می‌تونه این پرداخت رو تأیید کنه.";
       }
     }
   }
@@ -347,7 +361,8 @@ export default {
       if (body.version !== current.version) {
         return json({ error: "version conflict", ...current, ...info }, 409);
       }
-      const changeError = paymentChangeError(current.state, body.state, info.myMemberId);
+      const changeError = paymentChangeError(
+        current.state, body.state, info.myMemberId, current.version === 0);
       if (changeError) {
         return json({ error: changeError, ...current, ...info }, 403);
       }

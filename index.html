@@ -108,7 +108,7 @@
   <h2>🤝 تسویه‌ی پیشنهادی</h2>
   <div id="settlements"></div>
   <input id="receiptFile" type="file" accept="image/*" hidden>
-  <p class="note">کمترین تعداد انتقال برای صفر شدن همه‌ی حساب‌ها. «پرداخت شد» یعنی پول رو دادی؛ اگه رسید هم ضمیمه کنی، پرداخت «در انتظار تأیید» می‌مونه تا گیرنده‌ی پول رسید رو ببینه و تأیید کنه.</p>
+  <p class="note">کمترین تعداد انتقال برای صفر شدن همه‌ی حساب‌ها. «پرداخت شد» یعنی پول رو دادی؛ پرداخت (با رسید یا بدون رسید) «در انتظار تأیید» می‌مونه تا گیرنده‌ی پول تأییدش کنه — مگه اینکه خود گیرنده ثبتش کنه.</p>
 </section>
 
 <section class="card">
@@ -166,8 +166,8 @@ let syncTimer = null;
 let syncPending = false;
 /* Which ledger member this Telegram account is linked to ("من فلانی‌ام"),
    as reported by the backend; only the recipient of a payment may
-   approve/reject its receipt. claimedMemberIds = members already
-   linked to some Telegram account. */
+   approve/reject it (with or without a receipt). claimedMemberIds =
+   members already linked to some Telegram account. */
 let myMemberId = null;
 let claimedMemberIds = [];
 let identityLoaded = false;
@@ -278,7 +278,7 @@ async function claimIdentity() {
     }
     applyIdentity(data);
     render(); haptic("success");
-    alertBox(`ثبت شد ✅ تو به‌عنوان «${nameOf(memberId)}» شناخته می‌شی؛ از این به بعد فقط وقتی گیرنده‌ی پول باشی می‌تونی رسید رو تأیید یا رد کنی.`);
+    alertBox(`ثبت شد ✅ تو به‌عنوان «${nameOf(memberId)}» شناخته می‌شی؛ از این به بعد فقط وقتی گیرنده‌ی پول باشی می‌تونی پرداخت رو تأیید یا رد کنی.`);
   } catch (e) {
     alertBox("ثبت هویت نشد؛ اتصالت رو چک کن و دوباره تلاش کن.");
   }
@@ -317,8 +317,8 @@ function computeBalances() {
       bal[id] -= shares[id];
     }
   }
-  /* Confirmed payments settle balances; pending (receipt awaiting
-     approval) ones do not count until approved. */
+  /* Confirmed payments settle balances; pending ones (awaiting the
+     recipient's approval) do not count until approved. */
   for (const p of state.payments || []) {
     if (p.status !== "paid") continue;
     if (!(p.fromId in bal)) bal[p.fromId] = 0;
@@ -400,21 +400,29 @@ async function copyCardNumber(btn) {
 }
 
 /* ---------- Settlement payments & receipts ----------
-   «پرداخت شد» records a confirmed payment in the shared state.
-   With a receipt attached it stays "pending" until someone views the
-   receipt and approves it. Receipt images are compressed here and
-   stored by the backend under their own KV key; state keeps only the
-   receipt id, so the shared JSON never carries image data. */
+   «پرداخت شد» records a payment in the shared state, but only the
+   recipient may confirm it: recorded by anyone else it stays
+   "pending" (with or without a receipt) until the recipient
+   approves; recorded by the recipient themselves it is confirmed at
+   once. Receipt images are compressed here and stored by the
+   backend under their own KV key; state keeps only the receipt id,
+   so the shared JSON never carries image data. */
 const receiptCache = {};      // receiptId -> data URL (fetched on demand)
 const openReceipts = new Set();
 let receiptTarget = null;     // settlement awaiting a file pick
 const pendingFor = (s) => (state.payments || []).find((p) =>
   p.status === "pending" && p.fromId === s.from && p.toId === s.to && p.amount === s.amount);
 function recordPayment(fromId, toId, amount, receiptId) {
-  const p = { id: uid(), fromId, toId, amount, status: receiptId ? "pending" : "paid", at: Date.now() };
+  /* Only the recipient confirms a payment. On the shared ledger a
+     payment recorded by anyone else waits for the recipient's
+     approval; offline (single-phone ledger, no identities) it is
+     recorded as paid, as before. */
+  const confirmed = !syncEnabled() || myMemberId === toId;
+  const p = { id: uid(), fromId, toId, amount, status: confirmed ? "paid" : "pending", at: Date.now() };
   if (receiptId) p.receiptId = receiptId;
   state.payments.push(p);
   save(); render(); haptic("success");
+  return p.status;
 }
 function compressImage(file) {
   return new Promise((resolve, reject) => {
@@ -486,7 +494,7 @@ function render() {
   /* identity: link this Telegram account to one member, once */
   const identityBox = $("identityBox");
   if (!syncEnabled()) {
-    identityBox.innerHTML = `<p class="note">برای مشخص کردن «من کی‌ام» و تأیید رسیدها، مینی‌اپ رو از داخل تلگرام باز کن.</p>`;
+    identityBox.innerHTML = `<p class="note">برای مشخص کردن «من کی‌ام» و تأیید پرداخت‌ها، مینی‌اپ رو از داخل تلگرام باز کن.</p>`;
   } else if (!state.members.length) {
     identityBox.innerHTML = "";
   } else if (!identityLoaded) {
@@ -504,8 +512,8 @@ function render() {
       }).join("") +
       `</select><button class="ghost" data-claim-identity type="button">${myMemberId ? "تغییر" : "ثبت «من اینم»"}</button></div>` +
       `<p class="note">${myMemberId
-        ? `تو به‌عنوان «${esc(nameOf(myMemberId))}» شناخته می‌شی ✅ فقط وقتی گیرنده‌ی پول باشی دکمه‌ی تأیید/رد رسید رو می‌بینی.`
-        : "یه بار مشخص کن کدوم عضوی؛ بعدش فقط گیرنده‌ی پول می‌تونه رسید پرداخت رو تأیید یا رد کنه."}</p>`;
+        ? `تو به‌عنوان «${esc(nameOf(myMemberId))}» شناخته می‌شی ✅ فقط وقتی گیرنده‌ی پول باشی دکمه‌ی تأیید/رد پرداخت رو می‌بینی.`
+        : "یه بار مشخص کن کدوم عضوی؛ بعدش فقط گیرنده‌ی پول می‌تونه پرداخت (با رسید یا بدون رسید) رو تأیید یا رد کنه."}</p>`;
     if (state.members.some((m) => m.id === prevIdentity)) $("identitySelect").value = prevIdentity;
   }
 
@@ -549,7 +557,7 @@ function render() {
         return `<div class="settle-block"><div class="settle">` +
           `<span>${esc(nameOf(s.from))} ← ${esc(nameOf(s.to))}</span><b>${faNum(s.amount)} تومان</b></div>` +
           (pending
-            ? `<div class="badge-pending">⏳ پرداخت با رسید ثبت شده؛ در انتظار تأیید</div>`
+            ? `<div class="badge-pending">⏳ پرداخت ${pending.receiptId ? "با رسید " : ""}ثبت شده؛ در انتظار تأیید ${esc(nameOf(pending.toId))}</div>`
             : `<div class="pay-actions">` +
               `<button class="pay-btn" data-pay="${s.from}|${s.to}|${s.amount}" type="button">پرداخت شد ✅</button>` +
               `<button class="receipt-btn" data-pay-receipt="${s.from}|${s.to}|${s.amount}" type="button">پرداخت با رسید 📎</button></div>`) +
@@ -559,7 +567,7 @@ function render() {
 
   const pendingPayments = (state.payments || []).filter((p) => p.status === "pending");
   if (pendingPayments.length) {
-    settlementsHtml += `<div class="pay-history"><h3>⏳ در انتظار تأیید رسید</h3>` +
+    settlementsHtml += `<div class="pay-history"><h3>⏳ در انتظار تأیید پرداخت</h3>` +
       pendingPayments.map((p) => {
         /* Only the recipient approves/rejects; the payer may cancel;
            everyone else just sees the receipt. */
@@ -643,8 +651,15 @@ document.body.addEventListener("click", (e) => {
   const pay = e.target.closest("[data-pay]");
   if (pay) {
     const [fromId, toId, amount] = pay.dataset.pay.split("|");
-    const done = () => recordPayment(fromId, toId, Number(amount));
-    const msg = `${nameOf(fromId)} مبلغ ${faNum(Number(amount))} تومان رو به ${nameOf(toId)} پرداخت کرده؟`;
+    const done = () => {
+      const status = recordPayment(fromId, toId, Number(amount));
+      if (status === "pending") {
+        alertBox(`ثبت شد ⏳ پرداخت در انتظار تأیید ${nameOf(toId)}ه؛ تا تأیید نکنه توی حساب‌ها اثر نداره.`);
+      }
+    };
+    const msg = !syncEnabled() || myMemberId === toId
+      ? `${nameOf(fromId)} مبلغ ${faNum(Number(amount))} تومان رو به ${nameOf(toId)} پرداخت کرده؟`
+      : `${nameOf(fromId)} مبلغ ${faNum(Number(amount))} تومان رو به ${nameOf(toId)} پرداخت کرده؟ پرداخت ثبت می‌شه و فقط ${nameOf(toId)} می‌تونه تأییدش کنه.`;
     if (tg && tg.showConfirm) tg.showConfirm(msg, (ok) => ok && done());
     else if (confirm(msg)) done();
     return;
@@ -662,7 +677,7 @@ document.body.addEventListener("click", (e) => {
   const approve = e.target.closest("[data-approve-payment]");
   if (approve) {
     const p = state.payments.find((x) => x.id === approve.dataset.approvePayment);
-    if (p && myMemberId !== p.toId) return alertBox("فقط گیرنده‌ی پول می‌تونه رسید رو تأیید کنه.");
+    if (p && myMemberId !== p.toId) return alertBox("فقط گیرنده‌ی پول می‌تونه این پرداخت رو تأیید کنه.");
     if (p) { p.status = "paid"; save(); render(); haptic("success"); }
     return;
   }
@@ -718,8 +733,10 @@ $("receiptFile").addEventListener("change", async (e) => {
   receiptTarget = null;
   try {
     const receiptId = await uploadReceipt(file);
-    recordPayment(target.fromId, target.toId, target.amount, receiptId);
-    alertBox("رسید ثبت شد؛ پرداخت در انتظار تأییده ⏳");
+    const status = recordPayment(target.fromId, target.toId, target.amount, receiptId);
+    alertBox(status === "paid"
+      ? "رسید ثبت و پرداخت تأیید شد ✅"
+      : `رسید ثبت شد؛ پرداخت در انتظار تأیید ${nameOf(target.toId)}ه ⏳`);
   } catch (err) {
     alertBox("آپلود رسید نشد؛ عکس دیگه‌ای انتخاب کن یا دوباره تلاش کن.");
   }
