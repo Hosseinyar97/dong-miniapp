@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>دنگ و هزینه‌ها</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root{
+    --bg: var(--tg-theme-bg-color, #f4f6f8);
+    --card: var(--tg-theme-secondary-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #17212b);
+    --muted: var(--tg-theme-hint-color, #707579);
+    --accent: var(--tg-theme-button-color, #2481cc);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+    --danger:#e53935; --ok:#2e9e5b; --radius:16px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  body{margin:0; padding:16px 14px 40px; background:var(--bg); color:var(--text);
+       font-family:Tahoma, system-ui, -apple-system, "Segoe UI", sans-serif; font-size:15px; line-height:1.7}
+  h1{font-size:21px; margin:4px 2px 2px}
+  .sub{color:var(--muted); font-size:13px; margin:0 2px 14px}
+  .card{background:var(--card); border-radius:var(--radius); padding:14px; margin-bottom:14px;
+        box-shadow:0 1px 3px rgba(0,0,0,.06)}
+  .card h2{font-size:16px; margin:0 0 10px}
+  label{display:block; font-size:13px; color:var(--muted); margin:10px 0 4px}
+  input,select{width:100%; padding:11px 12px; border:1px solid rgba(127,127,127,.35);
+    border-radius:12px; background:transparent; color:var(--text); font:inherit; outline:none}
+  input:focus,select:focus{border-color:var(--accent)}
+  button{font:inherit; border:0; border-radius:12px; padding:11px 16px; cursor:pointer}
+  .primary{width:100%; margin-top:14px; background:var(--accent); color:var(--accent-text); font-weight:700}
+  .ghost{background:transparent; color:var(--accent); padding:6px 8px}
+  .danger{color:var(--danger)}
+  .row{display:flex; gap:8px; align-items:center}
+  .row input{flex:1}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:6px}
+  .chip{border:1px solid rgba(127,127,127,.4); border-radius:999px; padding:6px 12px; cursor:pointer; user-select:none}
+  .chip.on{background:var(--accent); color:var(--accent-text); border-color:var(--accent)}
+  .member{display:flex; justify-content:space-between; align-items:center; padding:8px 2px;
+          border-bottom:1px solid rgba(127,127,127,.15)}
+  .member:last-child{border-bottom:0}
+  .pos{color:var(--ok); font-weight:700} .neg{color:var(--danger); font-weight:700}
+  .muted{color:var(--muted); font-size:13px}
+  .expense{padding:10px 2px; border-bottom:1px solid rgba(127,127,127,.15)}
+  .expense:last-child{border-bottom:0}
+  .expense .top{display:flex; justify-content:space-between; gap:8px}
+  .empty{color:var(--muted); text-align:center; padding:14px 0}
+  .settle{display:flex; justify-content:space-between; padding:8px 2px;
+          border-bottom:1px dashed rgba(127,127,127,.25)}
+  .settle:last-child{border-bottom:0}
+  .bank-card{display:flex; justify-content:space-between; align-items:center; gap:10px;
+             padding:10px 2px; border-bottom:1px solid rgba(127,127,127,.15)}
+  .bank-card:last-child{border-bottom:0}
+  .bank-card .info{min-width:0}
+  .card-number{direction:ltr; unicode-bidi:isolate; text-align:right; font-size:14px;
+               font-variant-numeric:tabular-nums; letter-spacing:.4px; white-space:nowrap}
+  .copy-card{flex:0 0 auto; background:var(--accent); color:var(--accent-text);
+             padding:8px 14px; font-weight:700}
+  .copy-card.copied{background:var(--ok)}
+  .note{font-size:12px; color:var(--muted)}
+  .settle-block{padding:8px 2px; border-bottom:1px dashed rgba(127,127,127,.25)}
+  .settle-block:last-child{border-bottom:0}
+  .settle-block .settle{border-bottom:0; padding:0}
+  .pay-actions{display:flex; gap:8px; margin-top:6px; flex-wrap:wrap}
+  .pay-btn{background:var(--ok); color:#fff; padding:8px 14px; font-weight:700}
+  .receipt-btn{background:transparent; color:var(--accent); border:1px solid var(--accent); padding:8px 14px}
+  .pay-btn:disabled,.receipt-btn:disabled{opacity:.55}
+  .badge-pending{color:#b26a00; font-weight:700; font-size:13px}
+  .badge-paid{color:var(--ok); font-weight:700; font-size:13px}
+  .receipt-img{max-width:100%; border-radius:12px; margin-top:8px; display:block}
+  .pay-history{margin-top:10px}
+  .pay-history h3{font-size:14px; margin:10px 0 4px}
+</style>
+</head>
+<body>
+<h1>💸 دنگ و هزینه‌ها</h1>
+<p class="sub">هزینه رو ثبت کن، دنگ هر نفر و تسویه‌ها خودکار حساب می‌شن.</p>
+
+<section class="card">
+  <h2>👥 اعضا</h2>
+  <div id="members"></div>
+  <div class="row" style="margin-top:10px">
+    <input id="memberName" type="text" placeholder="اسم عضو جدید…" autocomplete="off">
+    <button id="addMember" class="ghost" type="button">➕ افزودن</button>
+  </div>
+</section>
+
+<section class="card">
+  <h2>🧾 ثبت هزینه</h2>
+  <label for="title">عنوان هزینه</label>
+  <input id="title" type="text" placeholder="مثلاً: شام، تاکسی، خرید…" autocomplete="off">
+  <label for="amount">مبلغ (تومان)</label>
+  <input id="amount" type="text" inputmode="numeric" placeholder="مثلاً: ۴۵۰٬۰۰۰" autocomplete="off">
+  <label for="payer">کی پرداخت کرده؟</label>
+  <select id="payer"></select>
+  <label>دنگ بین کی‌ها تقسیم بشه؟</label>
+  <div id="participants" class="chips"></div>
+  <button id="addExpense" class="primary" type="button">ثبت هزینه ✅</button>
+</section>
+
+<section class="card">
+  <h2>⚖️ وضعیت حساب‌ها</h2>
+  <div id="balances"></div>
+</section>
+
+<section class="card">
+  <h2>🤝 تسویه‌ی پیشنهادی</h2>
+  <div id="settlements"></div>
+  <input id="receiptFile" type="file" accept="image/*" hidden>
+  <p class="note">کمترین تعداد انتقال برای صفر شدن همه‌ی حساب‌ها. «پرداخت شد» یعنی پول رو دادی؛ اگه رسید هم ضمیمه کنی، پرداخت «در انتظار تأیید» می‌مونه تا رسید دیده و تأیید بشه.</p>
+</section>
+
+<section class="card">
+  <h2>💳 شماره کارت‌ها</h2>
+  <div id="bankCards"></div>
+  <p class="note">برای انتقال پول، روی «کپی» بزن؛ شماره بدون فاصله کپی می‌شه.</p>
+</section>
+
+<section class="card">
+  <h2>🗂 هزینه‌های ثبت‌شده</h2>
+  <div id="expenses"></div>
+</section>
+
+<p class="note" style="text-align:center">
+  <span id="syncNote">داده‌ها فعلاً روی همین گوشی ذخیره می‌شن.</span>
+  <button id="reset" class="ghost danger" type="button">پاک کردن همه</button>
+</p>
+
+<script>
+"use strict";
+/* ---------- Telegram ---------- */
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+const haptic = (type) => { try { tg && tg.HapticFeedback.notificationOccurred(type); } catch (e) {} };
+const alertBox = (msg) => { if (tg && tg.showAlert) tg.showAlert(msg); else alert(msg); };
+
+/* ---------- State ---------- */
+const KEY = "dong-miniapp-v1";
+let state = load();
+/* Older ledgers have no payments array; normalize so the rest can assume it. */
+function normalizeState(s) {
+  if (!Array.isArray(s.payments)) s.payments = [];
+  return s;
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) { const s = JSON.parse(raw); if (s && Array.isArray(s.members) && Array.isArray(s.expenses)) return normalizeState(s); }
+  } catch (e) {}
+  return { members: [], expenses: [], payments: [] };
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  scheduleSync();
+}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+/* ---------- Shared ledger sync (optional backend) ----------
+   Set API_BASE to the deployed Worker URL (see worker.js / README) to turn
+   the per-phone ledger into one shared by everyone. Empty = local only.
+   The backend validates Telegram initData, so only mini-app users get in. */
+const API_BASE = "https://dong-miniapp-api.0ca7zft5yy.workers.dev";
+let serverVersion = null;   // null until the first successful fetch
+let syncTimer = null;
+let syncPending = false;
+const syncEnabled = () => Boolean(API_BASE && tg && tg.initData);
+function setSyncNote(text) { const el = document.getElementById("syncNote"); if (el) el.textContent = text; }
+async function apiFetch(path, options) {
+  const res = await fetch(API_BASE + path, {
+    ...options,
+    headers: { Authorization: "tma " + tg.initData, "Content-Type": "application/json" },
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+function adoptRemote(doc) {
+  serverVersion = doc.version;
+  state = normalizeState(doc.state);
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  render();
+}
+async function loadRemote() {
+  if (!syncEnabled()) return;
+  try {
+    const { status, data } = await apiFetch("/api/state");
+    if (status !== 200) throw new Error("http " + status);
+    const remoteEmpty = !data.state.members.length && !data.state.expenses.length;
+    const localHasData = state.members.length || state.expenses.length;
+    serverVersion = data.version;
+    if (remoteEmpty && localHasData) {
+      await pushRemote(); // first run: migrate this phone's ledger to the shared one
+    } else {
+      adoptRemote(data);
+    }
+    setSyncNote("دفتر مشترک وصل است؛ تغییرات برای همه میاد 🔗");
+  } catch (e) {
+    setSyncNote("اتصال به دفتر مشترک نشد؛ فعلاً روی همین گوشی ذخیره می‌شه.");
+  }
+}
+async function pushRemote() {
+  if (!syncEnabled() || serverVersion === null) return;
+  syncPending = true;
+  try {
+    const { status, data } = await apiFetch("/api/state", {
+      method: "PUT",
+      body: JSON.stringify({ version: serverVersion, state }),
+    });
+    if (status === 200) {
+      serverVersion = data.version;
+      setSyncNote("دفتر مشترک وصل است؛ تغییرات برای همه میاد 🔗");
+    } else if (status === 409 && data.state) {
+      adoptRemote(data); // someone else saved first; take the newer ledger
+      alertBox("دفتر مشترک توسط یکی دیگه به‌روز شده بود؛ آخرین نسخه رو گرفتم.");
+    } else {
+      throw new Error("http " + status);
+    }
+  } catch (e) {
+    setSyncNote("ذخیره روی دفتر مشترک نشد؛ روی گوشی ذخیره شد و دوباره تلاش می‌کنم.");
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(pushRemote, 10000);
+  } finally {
+    syncPending = false;
+  }
+}
+function scheduleSync() {
+  if (!syncEnabled() || serverVersion === null) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(pushRemote, 600);
+}
+/* Pick up other members' changes while the mini app stays open. */
+setInterval(async () => {
+  if (!syncEnabled() || serverVersion === null || syncPending || document.hidden) return;
+  try {
+    const { status, data } = await apiFetch("/api/state");
+    if (status === 200 && data.version > serverVersion) adoptRemote(data);
+  } catch (e) {}
+}, 15000);
+
+/* ---------- Money helpers ---------- */
+const faNum = (n) => Math.abs(Math.round(n)).toLocaleString("fa-IR");
+function parseAmount(str) {
+  const en = String(str || "")
+    .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+    .replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
+    .replace(/[^0-9]/g, "");
+  const n = parseInt(en, 10);
+  return Number.isFinite(n) ? n : 0;
+}
+/* Split `amount` equally; integer remainder goes 1 تومان at a time to the
+   first participants so shares always sum exactly to the total. */
+function splitShares(amount, participantIds) {
+  const shares = {};
+  const n = participantIds.length;
+  if (!n) return shares;
+  const base = Math.floor(amount / n);
+  let rest = amount - base * n;
+  for (const id of participantIds) shares[id] = base + (rest-- > 0 ? 1 : 0);
+  return shares;
+}
+function computeBalances() {
+  const bal = {};
+  for (const m of state.members) bal[m.id] = 0;
+  for (const e of state.expenses) {
+    if (!(e.payerId in bal)) bal[e.payerId] = 0;
+    bal[e.payerId] += e.amount;
+    const shares = splitShares(e.amount, e.participantIds);
+    for (const id of Object.keys(shares)) {
+      if (!(id in bal)) bal[id] = 0;
+      bal[id] -= shares[id];
+    }
+  }
+  /* Confirmed payments settle balances; pending (receipt awaiting
+     approval) ones do not count until approved. */
+  for (const p of state.payments || []) {
+    if (p.status !== "paid") continue;
+    if (!(p.fromId in bal)) bal[p.fromId] = 0;
+    if (!(p.toId in bal)) bal[p.toId] = 0;
+    bal[p.fromId] += p.amount;
+    bal[p.toId] -= p.amount;
+  }
+  return bal;
+}
+/* Greedy minimal-transfer settlement: biggest debtor pays biggest creditor. */
+function computeSettlements(bal) {
+  const debtors = [], creditors = [];
+  for (const id of Object.keys(bal)) {
+    if (bal[id] < 0) debtors.push({ id, amt: -bal[id] });
+    else if (bal[id] > 0) creditors.push({ id, amt: bal[id] });
+  }
+  debtors.sort((a, b) => b.amt - a.amt);
+  creditors.sort((a, b) => b.amt - a.amt);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < debtors.length && j < creditors.length) {
+    const pay = Math.min(debtors[i].amt, creditors[j].amt);
+    if (pay > 0) out.push({ from: debtors[i].id, to: creditors[j].id, amount: pay });
+    debtors[i].amt -= pay; creditors[j].amt -= pay;
+    if (debtors[i].amt === 0) i++;
+    if (creditors[j].amt === 0) j++;
+  }
+  return out;
+}
+const nameOf = (id) => { const m = state.members.find((x) => x.id === id); return m ? m.name : "عضو حذف‌شده"; };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ---------- Bank cards (served by the backend, never in this file) ----------
+   Card numbers live only in the Worker's BANK_CARDS secret and are sent
+   solely to authenticated Telegram mini-app users via GET /api/cards. */
+const formatCardNumber = (n) => n.replace(/(\d{4})(?=\d)/g, "$1 ");
+function renderBankCards(cards) {
+  document.getElementById("bankCards").innerHTML = cards.map((c) =>
+    `<div class="bank-card"><div class="info"><b>${esc(c.name)}</b>` +
+    `<div class="card-number">${formatCardNumber(c.number)}</div></div>` +
+    `<button class="copy-card" data-copy-card="${c.number}" type="button">کپی</button></div>`).join("");
+}
+async function loadBankCards() {
+  const box = document.getElementById("bankCards");
+  if (!syncEnabled()) {
+    box.innerHTML = `<p class="note">برای دیدن شماره کارت‌ها، مینی‌اپ رو از داخل تلگرام باز کن.</p>`;
+    return;
+  }
+  box.innerHTML = `<p class="note">در حال گرفتن شماره کارت‌ها…</p>`;
+  try {
+    const { status, data } = await apiFetch("/api/cards");
+    if (status !== 200 || !Array.isArray(data.cards) || !data.cards.length) throw new Error("http " + status);
+    renderBankCards(data.cards);
+  } catch (e) {
+    box.innerHTML = `<p class="note">گرفتن شماره کارت‌ها از بک‌اند نشد؛ مینی‌اپ رو ببند و دوباره باز کن.</p>`;
+  }
+}
+async function copyCardNumber(btn) {
+  const number = btn.dataset.copyCard;
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(number);
+    copied = true;
+  } catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = number;
+    ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus(); ta.select();
+    try { copied = document.execCommand("copy"); } catch (err) {}
+    ta.remove();
+  }
+  if (!copied) return alertBox("کپی نشد؛ شماره رو دستی وارد کن:\n" + number);
+  const prev = btn.textContent;
+  btn.textContent = "کپی شد ✅";
+  btn.classList.add("copied");
+  haptic("success");
+  setTimeout(() => { btn.textContent = prev; btn.classList.remove("copied"); }, 1800);
+}
+
+/* ---------- Settlement payments & receipts ----------
+   «پرداخت شد» records a confirmed payment in the shared state.
+   With a receipt attached it stays "pending" until someone views the
+   receipt and approves it. Receipt images are compressed here and
+   stored by the backend under their own KV key; state keeps only the
+   receipt id, so the shared JSON never carries image data. */
+const receiptCache = {};      // receiptId -> data URL (fetched on demand)
+const openReceipts = new Set();
+let receiptTarget = null;     // settlement awaiting a file pick
+const pendingFor = (s) => (state.payments || []).find((p) =>
+  p.status === "pending" && p.fromId === s.from && p.toId === s.to && p.amount === s.amount);
+function recordPayment(fromId, toId, amount, receiptId) {
+  const p = { id: uid(), fromId, toId, amount, status: receiptId ? "pending" : "paid", at: Date.now() };
+  if (receiptId) p.receiptId = receiptId;
+  state.payments.push(p);
+  save(); render(); haptic("success");
+}
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const attempts = [[1280, 0.8], [960, 0.65], [720, 0.55]];
+      let dataUrl = "";
+      for (const [maxSide, quality] of attempts) {
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        dataUrl = canvas.toDataURL("image/jpeg", quality);
+        if (dataUrl.length <= 700000) break;
+      }
+      resolve(dataUrl);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("bad image")); };
+    img.src = url;
+  });
+}
+async function uploadReceipt(file) {
+  const image = await compressImage(file);
+  const { status, data } = await apiFetch("/api/receipts", {
+    method: "POST", body: JSON.stringify({ image }),
+  });
+  if (status !== 200 || !data.id) throw new Error("http " + status);
+  receiptCache[data.id] = image;
+  return data.id;
+}
+async function toggleReceipt(receiptId) {
+  if (openReceipts.has(receiptId)) { openReceipts.delete(receiptId); render(); return; }
+  if (!receiptCache[receiptId]) {
+    if (!syncEnabled()) return alertBox("برای دیدن رسید، مینی‌اپ رو از داخل تلگرام باز کن.");
+    try {
+      const { status, data } = await apiFetch("/api/receipts/" + receiptId);
+      if (status !== 200 || !data.image) throw new Error("http " + status);
+      receiptCache[receiptId] = data.image;
+    } catch (e) { return alertBox("گرفتن رسید نشد؛ دوباره تلاش کن."); }
+  }
+  openReceipts.add(receiptId);
+  render();
+}
+function deleteReceiptRemote(receiptId) {
+  if (!receiptId) return;
+  delete receiptCache[receiptId];
+  openReceipts.delete(receiptId);
+  if (syncEnabled()) apiFetch("/api/receipts/" + receiptId, { method: "DELETE" }).catch(() => {});
+}
+
+/* ---------- UI ---------- */
+const $ = (id) => document.getElementById(id);
+let selected = new Set();
+
+function render() {
+  /* members */
+  $("members").innerHTML = state.members.length
+    ? state.members.map((m) =>
+        `<div class="member"><span>${esc(m.name)}</span>` +
+        `<button class="ghost danger" data-del-member="${m.id}" type="button">حذف</button></div>`).join("")
+    : `<div class="empty">هنوز عضوی نیست؛ اسم بچه‌ها رو اضافه کن 👆</div>`;
+
+  /* payer select (keep current choice) */
+  const prevPayer = $("payer").value;
+  $("payer").innerHTML = state.members.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
+  if (state.members.some((m) => m.id === prevPayer)) $("payer").value = prevPayer;
+
+  /* participant chips: default = everyone */
+  selected = new Set([...selected].filter((id) => state.members.some((m) => m.id === id)));
+  if (!selected.size) state.members.forEach((m) => selected.add(m.id));
+  $("participants").innerHTML = state.members.length
+    ? state.members.map((m) =>
+        `<span class="chip ${selected.has(m.id) ? "on" : ""}" data-chip="${m.id}">${esc(m.name)}</span>`).join("")
+    : `<span class="muted">اول عضو اضافه کن.</span>`;
+
+  /* balances */
+  const bal = computeBalances();
+  $("balances").innerHTML = state.members.length
+    ? [...state.members].sort((a, b) => (bal[b.id] || 0) - (bal[a.id] || 0)).map((m) => {
+        const v = bal[m.id] || 0;
+        const label = v > 0 ? `<span class="pos">${faNum(v)} تومان طلبکاره</span>`
+                    : v < 0 ? `<span class="neg">${faNum(v)} تومان بدهکاره</span>`
+                    : `<span class="muted">تسویه‌ست ✅</span>`;
+        return `<div class="member"><span>${esc(m.name)}</span>${label}</div>`;
+      }).join("")
+    : `<div class="empty">—</div>`;
+
+  /* settlements, each with «پرداخت شد» (+ optional receipt) */
+  const st = computeSettlements(bal);
+  const payLine = (p) =>
+    `<span>${esc(nameOf(p.fromId))} ← ${esc(nameOf(p.toId))}</span><b>${faNum(p.amount)} تومان</b>`;
+  const receiptHtml = (p) => p.receiptId
+    ? `<button class="ghost" data-view-receipt="${p.receiptId}" type="button">${openReceipts.has(p.receiptId) ? "بستن رسید" : "دیدن رسید 🧾"}</button>` +
+      (openReceipts.has(p.receiptId) && receiptCache[p.receiptId]
+        ? `<img class="receipt-img" src="${receiptCache[p.receiptId]}" alt="رسید پرداخت">` : "")
+    : "";
+  let settlementsHtml = st.length
+    ? st.map((s) => {
+        const pending = pendingFor(s);
+        return `<div class="settle-block"><div class="settle">` +
+          `<span>${esc(nameOf(s.from))} ← ${esc(nameOf(s.to))}</span><b>${faNum(s.amount)} تومان</b></div>` +
+          (pending
+            ? `<div class="badge-pending">⏳ پرداخت با رسید ثبت شده؛ در انتظار تأیید</div>`
+            : `<div class="pay-actions">` +
+              `<button class="pay-btn" data-pay="${s.from}|${s.to}|${s.amount}" type="button">پرداخت شد ✅</button>` +
+              `<button class="receipt-btn" data-pay-receipt="${s.from}|${s.to}|${s.amount}" type="button">پرداخت با رسید 📎</button></div>`) +
+          `</div>`;
+      }).join("")
+    : `<div class="empty">${state.expenses.length ? "همه تسویه‌ن 🎉" : "هنوز هزینه‌ای ثبت نشده."}</div>`;
+
+  const pendingPayments = (state.payments || []).filter((p) => p.status === "pending");
+  if (pendingPayments.length) {
+    settlementsHtml += `<div class="pay-history"><h3>⏳ در انتظار تأیید رسید</h3>` +
+      pendingPayments.map((p) =>
+        `<div class="settle-block"><div class="settle">${payLine(p)}</div>` +
+        `<div class="pay-actions">${receiptHtml(p)}` +
+        `<button class="pay-btn" data-approve-payment="${p.id}" type="button">تأیید پرداخت ✅</button>` +
+        `<button class="ghost danger" data-reject-payment="${p.id}" type="button">رد</button></div></div>`).join("") +
+      `</div>`;
+  }
+  const paidPayments = (state.payments || []).filter((p) => p.status === "paid");
+  if (paidPayments.length) {
+    settlementsHtml += `<div class="pay-history"><h3>✅ پرداخت‌های تأییدشده</h3>` +
+      [...paidPayments].reverse().map((p) =>
+        `<div class="settle-block"><div class="settle">${payLine(p)}</div>` +
+        `<div class="pay-actions"><span class="badge-paid">پرداخت شده ✅</span>${receiptHtml(p)}` +
+        `<button class="ghost danger" data-undo-payment="${p.id}" type="button">برگردون</button></div></div>`).join("") +
+      `</div>`;
+  }
+  $("settlements").innerHTML = settlementsHtml;
+
+  /* expenses, newest first */
+  $("expenses").innerHTML = state.expenses.length
+    ? [...state.expenses].reverse().map((e) =>
+        `<div class="expense"><div class="top"><b>${esc(e.title)}</b><b>${faNum(e.amount)} تومان</b></div>` +
+        `<div class="muted">پرداخت: ${esc(nameOf(e.payerId))} · دنگ بین: ${e.participantIds.map((id) => esc(nameOf(id))).join("، ")}</div>` +
+        `<button class="ghost danger" data-del-expense="${e.id}" type="button">حذف این هزینه</button></div>`).join("")
+    : `<div class="empty">هنوز هزینه‌ای نیست.</div>`;
+}
+
+$("addMember").addEventListener("click", () => {
+  const name = $("memberName").value.trim();
+  if (!name) return alertBox("اسم عضو رو بنویس.");
+  if (state.members.some((m) => m.name === name)) return alertBox("این اسم قبلاً اضافه شده.");
+  const m = { id: uid(), name };
+  state.members.push(m); selected.add(m.id);
+  $("memberName").value = "";
+  save(); render(); haptic("success");
+});
+$("memberName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("addMember").click(); });
+
+$("participants").addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-chip]");
+  if (!chip) return;
+  const id = chip.dataset.chip;
+  selected.has(id) ? selected.delete(id) : selected.add(id);
+  render();
+});
+
+$("addExpense").addEventListener("click", () => {
+  const title = $("title").value.trim();
+  const amount = parseAmount($("amount").value);
+  const payerId = $("payer").value;
+  const participantIds = state.members.filter((m) => selected.has(m.id)).map((m) => m.id);
+  if (!state.members.length) return alertBox("اول عضوها رو اضافه کن.");
+  if (!title) return alertBox("عنوان هزینه رو بنویس.");
+  if (amount <= 0) return alertBox("مبلغ رو درست وارد کن (به تومان).");
+  if (!payerId) return alertBox("پرداخت‌کننده رو انتخاب کن.");
+  if (!participantIds.length) return alertBox("حداقل یه نفر برای تقسیم دنگ انتخاب کن.");
+  state.expenses.push({ id: uid(), title, amount, payerId, participantIds, at: Date.now() });
+  $("title").value = ""; $("amount").value = "";
+  save(); render(); haptic("success");
+});
+
+/* live thousand separators while typing the amount */
+$("amount").addEventListener("input", (e) => {
+  const n = parseAmount(e.target.value);
+  e.target.value = n ? n.toLocaleString("fa-IR") : "";
+});
+
+document.body.addEventListener("click", (e) => {
+  const cc = e.target.closest("[data-copy-card]");
+  if (cc) return copyCardNumber(cc);
+  const pay = e.target.closest("[data-pay]");
+  if (pay) {
+    const [fromId, toId, amount] = pay.dataset.pay.split("|");
+    const done = () => recordPayment(fromId, toId, Number(amount));
+    const msg = `${nameOf(fromId)} مبلغ ${faNum(Number(amount))} تومان رو به ${nameOf(toId)} پرداخت کرده؟`;
+    if (tg && tg.showConfirm) tg.showConfirm(msg, (ok) => ok && done());
+    else if (confirm(msg)) done();
+    return;
+  }
+  const payReceipt = e.target.closest("[data-pay-receipt]");
+  if (payReceipt) {
+    if (!syncEnabled()) return alertBox("برای ضمیمه کردن رسید، مینی‌اپ رو از داخل تلگرام باز کن تا رسید روی دفتر مشترک ذخیره بشه.");
+    const [fromId, toId, amount] = payReceipt.dataset.payReceipt.split("|");
+    receiptTarget = { fromId, toId, amount: Number(amount) };
+    $("receiptFile").click();
+    return;
+  }
+  const viewReceipt = e.target.closest("[data-view-receipt]");
+  if (viewReceipt) return toggleReceipt(viewReceipt.dataset.viewReceipt);
+  const approve = e.target.closest("[data-approve-payment]");
+  if (approve) {
+    const p = state.payments.find((x) => x.id === approve.dataset.approvePayment);
+    if (p) { p.status = "paid"; save(); render(); haptic("success"); }
+    return;
+  }
+  const reject = e.target.closest("[data-reject-payment]");
+  if (reject) {
+    const p = state.payments.find((x) => x.id === reject.dataset.rejectPayment);
+    if (p) {
+      state.payments = state.payments.filter((x) => x.id !== p.id);
+      deleteReceiptRemote(p.receiptId);
+      save(); render();
+    }
+    return;
+  }
+  const undo = e.target.closest("[data-undo-payment]");
+  if (undo) {
+    const p = state.payments.find((x) => x.id === undo.dataset.undoPayment);
+    if (p) {
+      const done = () => {
+        state.payments = state.payments.filter((x) => x.id !== p.id);
+        deleteReceiptRemote(p.receiptId);
+        save(); render();
+      };
+      const msg = "این پرداخت برگرده و دوباره بدهی حساب بشه؟";
+      if (tg && tg.showConfirm) tg.showConfirm(msg, (ok) => ok && done());
+      else if (confirm(msg)) done();
+    }
+    return;
+  }
+  const dm = e.target.closest("[data-del-member]");
+  const de = e.target.closest("[data-del-expense]");
+  if (dm) {
+    const id = dm.dataset.delMember;
+    const used = state.expenses.some((x) => x.payerId === id || x.participantIds.includes(id)) ||
+      (state.payments || []).some((x) => x.fromId === id || x.toId === id);
+    if (used) return alertBox("این عضو توی هزینه‌های ثبت‌شده هست؛ اول اون هزینه‌ها رو حذف کن.");
+    state.members = state.members.filter((m) => m.id !== id);
+    selected.delete(id); save(); render();
+  }
+  if (de) {
+    state.expenses = state.expenses.filter((x) => x.id !== de.dataset.delExpense);
+    save(); render();
+  }
+});
+
+$("receiptFile").addEventListener("change", async (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!file || !receiptTarget) return;
+  const target = receiptTarget;
+  receiptTarget = null;
+  try {
+    const receiptId = await uploadReceipt(file);
+    recordPayment(target.fromId, target.toId, target.amount, receiptId);
+    alertBox("رسید ثبت شد؛ پرداخت در انتظار تأییده ⏳");
+  } catch (err) {
+    alertBox("آپلود رسید نشد؛ عکس دیگه‌ای انتخاب کن یا دوباره تلاش کن.");
+  }
+});
+
+$("reset").addEventListener("click", () => {
+  const done = () => {
+    (state.payments || []).forEach((p) => deleteReceiptRemote(p.receiptId));
+    state = { members: [], expenses: [], payments: [] }; selected.clear(); save(); render();
+  };
+  if (tg && tg.showConfirm) tg.showConfirm("همه‌ی اعضا و هزینه‌ها پاک بشن؟", (ok) => ok && done());
+  else if (confirm("همه‌ی اعضا و هزینه‌ها پاک بشن؟")) done();
+});
+
+loadBankCards();
+render();
+loadRemote();
+</script>
+</body>
+</html>

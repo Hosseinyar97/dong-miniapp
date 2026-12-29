@@ -1,0 +1,14 @@
+name = "dong-miniapp-api"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[[kv_namespaces]]
+binding = "DONG_KV"
+id = "c8046bbdeb12490db355a7185ff37a8b"
+
+# Secrets (never commit the values):
+#   wrangler secret put BOT_TOKEN
+#   wrangler secret put BANK_CARDS   (JSON: [{"name":"...","number":"..."}])
+# Optional: restrict the shared ledger to specific Telegram user ids:
+# [vars]
+# ALLOWED_USER_IDS = "123456789,987654321"
