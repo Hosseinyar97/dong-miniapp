@@ -69,6 +69,7 @@ test("empty ledger, then PUT/GET round-trip with version bump", async () => {
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), {
     version: 0, state: { members: [], expenses: [] }, updatedAt: null,
+    myMemberId: null, claimedMemberIds: [],
   });
 
   res = await worker.fetch(req("PUT", "/api/state", init, { version: 0, state: state1 }), env);
@@ -184,4 +185,102 @@ test("state accepts payments (paid/pending + receiptId), rejects bad status", as
   const bad = { ...state1, payments: [{ id: "p3", fromId: "b", toId: "a", amount: 1, status: "maybe" }] };
   res = await worker.fetch(req("PUT", "/api/state", init, { version: 1, state: bad }), env);
   assert.equal(res.status, 400);
+});
+
+const ali = { id: 222, first_name: "Ali", username: "ali" };
+const third = { id: 333, first_name: "Third", username: "third" };
+
+test("claim links a Telegram account to one member, exclusively", async () => {
+  const env = makeEnv();
+  const initH = await makeInitData(hossein);
+  const initA = await makeInitData(ali);
+  await worker.fetch(req("PUT", "/api/state", initH, { version: 0, state: state1 }), env);
+
+  // Unknown member and unauthenticated claims are rejected.
+  assert.equal((await worker.fetch(
+    req("POST", "/api/claim", initH, { memberId: "zzz" }), env)).status, 404);
+  assert.equal((await worker.fetch(
+    req("POST", "/api/claim", null, { memberId: "a" }), env)).status, 401);
+
+  let res = await worker.fetch(req("POST", "/api/claim", initH, { memberId: "a" }), env);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).myMemberId, "a");
+
+  // Ali cannot take Hossein's member, but can claim his own.
+  assert.equal((await worker.fetch(
+    req("POST", "/api/claim", initA, { memberId: "a" }), env)).status, 409);
+  res = await worker.fetch(req("POST", "/api/claim", initA, { memberId: "b" }), env);
+  assert.equal(res.status, 200);
+
+  // State reports my link + claimed members, never other Telegram ids.
+  res = await worker.fetch(req("GET", "/api/state", initH), env);
+  const doc = await res.json();
+  assert.equal(doc.myMemberId, "a");
+  assert.deepEqual([...doc.claimedMemberIds].sort(), ["a", "b"]);
+  assert.ok(!JSON.stringify(doc).includes("222"));
+
+  res = await worker.fetch(req("GET", "/api/me", initA), env);
+  assert.equal((await res.json()).memberId, "b");
+});
+
+test("only the recipient can approve a pending receipt payment", async () => {
+  const env = makeEnv();
+  const initH = await makeInitData(hossein); // member a (recipient)
+  const initA = await makeInitData(ali);     // member b (payer)
+  const initT = await makeInitData(third);   // unclaimed
+  const pending = {
+    ...state1,
+    payments: [{ id: "p1", fromId: "b", toId: "a", amount: 225000, status: "pending", receiptId: "r-1", at: 2 }],
+  };
+  await worker.fetch(req("PUT", "/api/state", initH, { version: 0, state: state1 }), env);
+  await worker.fetch(req("POST", "/api/claim", initH, { memberId: "a" }), env);
+  await worker.fetch(req("POST", "/api/claim", initA, { memberId: "b" }), env);
+  let res = await worker.fetch(req("PUT", "/api/state", initA, { version: 1, state: pending }), env);
+  assert.equal(res.status, 200); // version 2
+
+  const approved = {
+    ...pending,
+    payments: [{ ...pending.payments[0], status: "paid" }],
+  };
+  // Payer approving their own receipt, and a third party, are refused.
+  assert.equal((await worker.fetch(
+    req("PUT", "/api/state", initA, { version: 2, state: approved }), env)).status, 403);
+  assert.equal((await worker.fetch(
+    req("PUT", "/api/state", initT, { version: 2, state: approved }), env)).status, 403);
+  // Third party rejecting, and tampering with the amount, are refused.
+  assert.equal((await worker.fetch(
+    req("PUT", "/api/state", initT, { version: 2, state: state1 }), env)).status, 403);
+  const tampered = { ...pending, payments: [{ ...pending.payments[0], amount: 1 }] };
+  assert.equal((await worker.fetch(
+    req("PUT", "/api/state", initH, { version: 2, state: tampered }), env)).status, 403);
+
+  // The recipient approves.
+  res = await worker.fetch(req("PUT", "/api/state", initH, { version: 2, state: approved }), env);
+  assert.equal(res.status, 200); // version 3
+
+  // A new pending payment can be cancelled by the payer, rejected by
+  // the recipient, but not removed by a third party.
+  const pending2 = {
+    ...approved,
+    payments: [...approved.payments,
+      { id: "p2", fromId: "b", toId: "a", amount: 1000, status: "pending", receiptId: "r-2", at: 3 }],
+  };
+  res = await worker.fetch(req("PUT", "/api/state", initA, { version: 3, state: pending2 }), env);
+  assert.equal(res.status, 200); // version 4
+  assert.equal((await worker.fetch(
+    req("PUT", "/api/state", initT, { version: 4, state: approved }), env)).status, 403);
+  res = await worker.fetch(req("PUT", "/api/state", initA, { version: 4, state: approved }), env);
+  assert.equal(res.status, 200); // payer cancelled
+});
+
+test("receipt deletion is limited to uploader or payment parties", async () => {
+  const env = makeEnv();
+  const initH = await makeInitData(hossein);
+  const initT = await makeInitData(third);
+  const image = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+  let res = await worker.fetch(req("POST", "/api/receipts", initH, { image }), env);
+  const { id } = await res.json();
+  assert.equal((await worker.fetch(req("DELETE", `/api/receipts/${id}`, initT), env)).status, 403);
+  res = await worker.fetch(req("DELETE", `/api/receipts/${id}`, initH), env);
+  assert.equal(res.status, 200);
 });

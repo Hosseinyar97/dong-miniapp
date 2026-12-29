@@ -83,6 +83,7 @@
     <input id="memberName" type="text" placeholder="اسم عضو جدید…" autocomplete="off">
     <button id="addMember" class="ghost" type="button">➕ افزودن</button>
   </div>
+  <div id="identityBox" style="margin-top:12px"></div>
 </section>
 
 <section class="card">
@@ -107,7 +108,7 @@
   <h2>🤝 تسویه‌ی پیشنهادی</h2>
   <div id="settlements"></div>
   <input id="receiptFile" type="file" accept="image/*" hidden>
-  <p class="note">کمترین تعداد انتقال برای صفر شدن همه‌ی حساب‌ها. «پرداخت شد» یعنی پول رو دادی؛ اگه رسید هم ضمیمه کنی، پرداخت «در انتظار تأیید» می‌مونه تا رسید دیده و تأیید بشه.</p>
+  <p class="note">کمترین تعداد انتقال برای صفر شدن همه‌ی حساب‌ها. «پرداخت شد» یعنی پول رو دادی؛ اگه رسید هم ضمیمه کنی، پرداخت «در انتظار تأیید» می‌مونه تا گیرنده‌ی پول رسید رو ببینه و تأیید کنه.</p>
 </section>
 
 <section class="card">
@@ -163,6 +164,19 @@ const API_BASE = "https://dong-miniapp-api.0ca7zft5yy.workers.dev";
 let serverVersion = null;   // null until the first successful fetch
 let syncTimer = null;
 let syncPending = false;
+/* Which ledger member this Telegram account is linked to ("من فلانی‌ام"),
+   as reported by the backend; only the recipient of a payment may
+   approve/reject its receipt. claimedMemberIds = members already
+   linked to some Telegram account. */
+let myMemberId = null;
+let claimedMemberIds = [];
+let identityLoaded = false;
+function applyIdentity(doc) {
+  if (!doc || !("myMemberId" in doc)) return;
+  myMemberId = doc.myMemberId || null;
+  claimedMemberIds = Array.isArray(doc.claimedMemberIds) ? doc.claimedMemberIds : [];
+  identityLoaded = true;
+}
 const syncEnabled = () => Boolean(API_BASE && tg && tg.initData);
 function setSyncNote(text) { const el = document.getElementById("syncNote"); if (el) el.textContent = text; }
 async function apiFetch(path, options) {
@@ -175,6 +189,7 @@ async function apiFetch(path, options) {
 }
 function adoptRemote(doc) {
   serverVersion = doc.version;
+  applyIdentity(doc);
   state = normalizeState(doc.state);
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
   render();
@@ -187,6 +202,7 @@ async function loadRemote() {
     const remoteEmpty = !data.state.members.length && !data.state.expenses.length;
     const localHasData = state.members.length || state.expenses.length;
     serverVersion = data.version;
+    applyIdentity(data);
     if (remoteEmpty && localHasData) {
       await pushRemote(); // first run: migrate this phone's ledger to the shared one
     } else {
@@ -207,10 +223,14 @@ async function pushRemote() {
     });
     if (status === 200) {
       serverVersion = data.version;
+      applyIdentity(data);
       setSyncNote("دفتر مشترک وصل است؛ تغییرات برای همه میاد 🔗");
     } else if (status === 409 && data.state) {
       adoptRemote(data); // someone else saved first; take the newer ledger
       alertBox("دفتر مشترک توسط یکی دیگه به‌روز شده بود؛ آخرین نسخه رو گرفتم.");
+    } else if (status === 403 && data.state) {
+      adoptRemote(data); // e.g. approving someone else's receipt: revert
+      alertBox(data.error || "این تغییر مجاز نیست.");
     } else {
       throw new Error("http " + status);
     }
@@ -233,8 +253,36 @@ setInterval(async () => {
   try {
     const { status, data } = await apiFetch("/api/state");
     if (status === 200 && data.version > serverVersion) adoptRemote(data);
+    else if (status === 200 && "myMemberId" in data &&
+             (data.myMemberId !== myMemberId ||
+              (data.claimedMemberIds || []).join() !== claimedMemberIds.join())) {
+      applyIdentity(data); render(); // someone linked their account
+    }
   } catch (e) {}
 }, 15000);
+
+/* Link this Telegram account to a ledger member, once; the backend
+   stores the link so only the real recipient can approve a receipt. */
+async function claimIdentity() {
+  const select = document.getElementById("identitySelect");
+  const memberId = select && select.value;
+  if (!memberId) return alertBox("اول مشخص کن کدوم عضوی.");
+  if (!syncEnabled()) return alertBox("برای ثبت هویت، مینی‌اپ رو از داخل تلگرام باز کن.");
+  try {
+    const { status, data } = await apiFetch("/api/claim", {
+      method: "POST", body: JSON.stringify({ memberId }),
+    });
+    if (status !== 200) {
+      if (status === 409) loadRemote(); // refresh who is already claimed
+      return alertBox(data.error || "ثبت هویت نشد؛ دوباره تلاش کن.");
+    }
+    applyIdentity(data);
+    render(); haptic("success");
+    alertBox(`ثبت شد ✅ تو به‌عنوان «${nameOf(memberId)}» شناخته می‌شی؛ از این به بعد فقط وقتی گیرنده‌ی پول باشی می‌تونی رسید رو تأیید یا رد کنی.`);
+  } catch (e) {
+    alertBox("ثبت هویت نشد؛ اتصالت رو چک کن و دوباره تلاش کن.");
+  }
+}
 
 /* ---------- Money helpers ---------- */
 const faNum = (n) => Math.abs(Math.round(n)).toLocaleString("fa-IR");
@@ -425,12 +473,41 @@ const $ = (id) => document.getElementById(id);
 let selected = new Set();
 
 function render() {
-  /* members */
+  /* members (🔗 = linked to a Telegram account, (تو) = this account) */
   $("members").innerHTML = state.members.length
     ? state.members.map((m) =>
-        `<div class="member"><span>${esc(m.name)}</span>` +
+        `<div class="member"><span>${esc(m.name)}` +
+        (m.id === myMemberId ? ` <span class="muted">(تو)</span>`
+          : claimedMemberIds.includes(m.id) ? ` <span class="muted">🔗</span>` : "") +
+        `</span>` +
         `<button class="ghost danger" data-del-member="${m.id}" type="button">حذف</button></div>`).join("")
     : `<div class="empty">هنوز عضوی نیست؛ اسم بچه‌ها رو اضافه کن 👆</div>`;
+
+  /* identity: link this Telegram account to one member, once */
+  const identityBox = $("identityBox");
+  if (!syncEnabled()) {
+    identityBox.innerHTML = `<p class="note">برای مشخص کردن «من کی‌ام» و تأیید رسیدها، مینی‌اپ رو از داخل تلگرام باز کن.</p>`;
+  } else if (!state.members.length) {
+    identityBox.innerHTML = "";
+  } else if (!identityLoaded) {
+    identityBox.innerHTML = `<p class="note">در حال گرفتن وضعیت اتصال اکانت…</p>`;
+  } else {
+    const prevIdentity = ($("identitySelect") || {}).value || myMemberId || "";
+    identityBox.innerHTML =
+      `<label for="identitySelect">🙋 من کی‌ام؟</label>` +
+      `<div class="row"><select id="identitySelect" style="flex:1">` +
+      `<option value="">— انتخاب کن —</option>` +
+      state.members.map((m) => {
+        const claimedByOther = claimedMemberIds.includes(m.id) && m.id !== myMemberId;
+        return `<option value="${m.id}"${claimedByOther ? " disabled" : ""}>${esc(m.name)}` +
+          (m.id === myMemberId ? " (تو)" : claimedByOther ? " 🔗" : "") + `</option>`;
+      }).join("") +
+      `</select><button class="ghost" data-claim-identity type="button">${myMemberId ? "تغییر" : "ثبت «من اینم»"}</button></div>` +
+      `<p class="note">${myMemberId
+        ? `تو به‌عنوان «${esc(nameOf(myMemberId))}» شناخته می‌شی ✅ فقط وقتی گیرنده‌ی پول باشی دکمه‌ی تأیید/رد رسید رو می‌بینی.`
+        : "یه بار مشخص کن کدوم عضوی؛ بعدش فقط گیرنده‌ی پول می‌تونه رسید پرداخت رو تأیید یا رد کنه."}</p>`;
+    if (state.members.some((m) => m.id === prevIdentity)) $("identitySelect").value = prevIdentity;
+  }
 
   /* payer select (keep current choice) */
   const prevPayer = $("payer").value;
@@ -483,11 +560,19 @@ function render() {
   const pendingPayments = (state.payments || []).filter((p) => p.status === "pending");
   if (pendingPayments.length) {
     settlementsHtml += `<div class="pay-history"><h3>⏳ در انتظار تأیید رسید</h3>` +
-      pendingPayments.map((p) =>
-        `<div class="settle-block"><div class="settle">${payLine(p)}</div>` +
-        `<div class="pay-actions">${receiptHtml(p)}` +
-        `<button class="pay-btn" data-approve-payment="${p.id}" type="button">تأیید پرداخت ✅</button>` +
-        `<button class="ghost danger" data-reject-payment="${p.id}" type="button">رد</button></div></div>`).join("") +
+      pendingPayments.map((p) => {
+        /* Only the recipient approves/rejects; the payer may cancel;
+           everyone else just sees the receipt. */
+        const actions = myMemberId && myMemberId === p.toId
+          ? `<button class="pay-btn" data-approve-payment="${p.id}" type="button">تأیید پرداخت ✅</button>` +
+            `<button class="ghost danger" data-reject-payment="${p.id}" type="button">رد</button>`
+          : myMemberId && myMemberId === p.fromId
+            ? `<span class="badge-pending">منتظر تأیید ${esc(nameOf(p.toId))}…</span>` +
+              `<button class="ghost danger" data-reject-payment="${p.id}" type="button">لغو</button>`
+            : `<span class="muted">منتظر تأیید ${esc(nameOf(p.toId))}ه؛ فقط گیرنده می‌تونه تأیید/رد کنه.</span>`;
+        return `<div class="settle-block"><div class="settle">${payLine(p)}</div>` +
+          `<div class="pay-actions">${receiptHtml(p)}${actions}</div></div>`;
+      }).join("") +
       `</div>`;
   }
   const paidPayments = (state.payments || []).filter((p) => p.status === "paid");
@@ -551,6 +636,8 @@ $("amount").addEventListener("input", (e) => {
 });
 
 document.body.addEventListener("click", (e) => {
+  const claimBtn = e.target.closest("[data-claim-identity]");
+  if (claimBtn) return claimIdentity();
   const cc = e.target.closest("[data-copy-card]");
   if (cc) return copyCardNumber(cc);
   const pay = e.target.closest("[data-pay]");
@@ -575,12 +662,16 @@ document.body.addEventListener("click", (e) => {
   const approve = e.target.closest("[data-approve-payment]");
   if (approve) {
     const p = state.payments.find((x) => x.id === approve.dataset.approvePayment);
+    if (p && myMemberId !== p.toId) return alertBox("فقط گیرنده‌ی پول می‌تونه رسید رو تأیید کنه.");
     if (p) { p.status = "paid"; save(); render(); haptic("success"); }
     return;
   }
   const reject = e.target.closest("[data-reject-payment]");
   if (reject) {
     const p = state.payments.find((x) => x.id === reject.dataset.rejectPayment);
+    if (p && myMemberId !== p.toId && myMemberId !== p.fromId) {
+      return alertBox("فقط گیرنده می‌تونه این پرداخت رو رد کنه.");
+    }
     if (p) {
       state.payments = state.payments.filter((x) => x.id !== p.id);
       deleteReceiptRemote(p.receiptId);

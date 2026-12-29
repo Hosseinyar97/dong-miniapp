@@ -1,9 +1,13 @@
 /* «دنگ و هزینه‌ها» — shared-ledger backend (Cloudflare Worker + KV)
  *
  * Endpoints (all require a valid Telegram Mini App initData):
- *   GET  /api/state   -> { version, state, updatedAt }
+ *   GET  /api/state   -> { version, state, updatedAt, myMemberId,
+ *                          claimedMemberIds }
  *   PUT  /api/state   body { version, state } -> { version } | 409 on conflict
- *   GET  /api/me      -> { id, username, first_name }
+ *   GET  /api/me      -> { id, username, first_name, memberId }
+ *   POST /api/claim   body { memberId } -> link this Telegram account to
+ *                        that ledger member ("من فلانی‌ام"); one account
+ *                        per member, re-claiming moves the link.
  *   GET  /api/cards   -> { cards: [{ name, number }] } from the
  *                        BANK_CARDS secret (JSON); authenticated only,
  *                        so card numbers never ship in the public page.
@@ -20,6 +24,13 @@
  * "paid" = confirmed (no receipt, or receipt approved); "pending" =
  * receipt attached, waiting for approval. Only the receipt id is kept
  * in state; the image itself is fetched separately when viewed.
+ *
+ * Identity links live outside the shared state (KV key "identities":
+ * { byUser: {telegramId: memberId}, byMember: {memberId: telegramId} })
+ * so editing the ledger cannot forge who someone is. A pending payment
+ * may be approved (pending -> paid) only by the recipient (toId), and
+ * rejected (removed while pending) only by the recipient or cancelled
+ * by the payer (fromId); recorded payments are otherwise immutable.
  *
  * Auth: header  Authorization: tma <initData>
  *       validated with the bot token (secret BOT_TOKEN) per Telegram docs.
@@ -102,8 +113,11 @@ const isStr = (v, max) => typeof v === "string" && v.length <= max;
 function validState(s) {
   if (!s || !Array.isArray(s.members) || !Array.isArray(s.expenses)) return false;
   if (s.members.length > 100 || s.expenses.length > 5000) return false;
+  const memberIds = new Set();
   for (const m of s.members) {
     if (!m || !isStr(m.id, 64) || !isStr(m.name, 100) || !m.name.trim()) return false;
+    if (memberIds.has(m.id)) return false;
+    memberIds.add(m.id);
   }
   for (const e of s.expenses) {
     if (!e || !isStr(e.id, 64) || !isStr(e.title, 200) || !isStr(e.payerId, 64)) return false;
@@ -113,8 +127,11 @@ function validState(s) {
   }
   if (s.payments !== undefined) {
     if (!Array.isArray(s.payments) || s.payments.length > 5000) return false;
+    const paymentIds = new Set();
     for (const p of s.payments) {
       if (!p || !isStr(p.id, 64) || !isStr(p.fromId, 64) || !isStr(p.toId, 64)) return false;
+      if (paymentIds.has(p.id)) return false;
+      paymentIds.add(p.id);
       if (!Number.isInteger(p.amount) || p.amount <= 0 || p.amount > 1e12) return false;
       if (p.status !== "paid" && p.status !== "pending") return false;
       if (p.receiptId !== undefined && !isStr(p.receiptId, 64)) return false;
@@ -132,6 +149,60 @@ async function readLedger(env) {
     if (doc && Number.isInteger(doc.version) && validState(doc.state)) return doc;
   } catch { /* fall through to empty */ }
   return { version: 0, state: { members: [], expenses: [] }, updatedAt: null };
+}
+
+/* Telegram-account <-> member links, kept apart from the editable state. */
+async function readIdentities(env) {
+  try {
+    const doc = JSON.parse((await env.DONG_KV.get("identities")) || "null");
+    if (doc && doc.byUser && doc.byMember &&
+        typeof doc.byUser === "object" && typeof doc.byMember === "object") {
+      return { byUser: { ...doc.byUser }, byMember: { ...doc.byMember } };
+    }
+  } catch { /* fall through to empty */ }
+  return { byUser: {}, byMember: {} };
+}
+/* What the client may know: its own member id and which members are
+   already claimed (never other users' Telegram ids). Links pointing at
+   deleted members are ignored. */
+function identityInfo(identities, state, userId) {
+  const memberIds = new Set(state.members.map((m) => m.id));
+  const claimedMemberIds = Object.keys(identities.byMember)
+    .filter((id) => memberIds.has(id));
+  let myMemberId = identities.byUser[String(userId)] || null;
+  if (myMemberId && !memberIds.has(myMemberId)) myMemberId = null;
+  return { myMemberId, claimedMemberIds };
+}
+
+/* Receipt approval rule, enforced on every state write: only the
+   recipient may approve a pending payment; only the recipient may
+   reject it (the payer may cancel their own); a recorded payment's
+   parties/amount/receipt never change. Returns a Persian error for
+   the client, or null when the change is allowed. */
+function paymentChangeError(currentState, newState, myMemberId) {
+  const next = new Map((newState.payments || []).map((p) => [p.id, p]));
+  for (const p of currentState.payments || []) {
+    const q = next.get(p.id);
+    if (!q) {
+      if (p.status === "pending" && myMemberId !== p.toId && myMemberId !== p.fromId) {
+        return "فقط گیرنده‌ی پول می‌تونه این پرداخت رو رد کنه.";
+      }
+      continue;
+    }
+    if (q.fromId !== p.fromId || q.toId !== p.toId || q.amount !== p.amount ||
+        (q.receiptId || null) !== (p.receiptId || null)) {
+      return "مشخصات پرداخت ثبت‌شده قابل تغییر نیست.";
+    }
+    if (q.status !== p.status) {
+      if (p.status !== "pending" || q.status !== "paid") {
+        return "وضعیت این پرداخت قابل تغییر نیست.";
+      }
+      if (myMemberId !== p.toId) {
+        return "فقط گیرنده‌ی پول می‌تونه رسید رو تأیید کنه.";
+      }
+    }
+  }
+  return null;
 }
 
 export default {
@@ -169,7 +240,33 @@ export default {
     }
 
     if (url.pathname === "/api/me" && request.method === "GET") {
-      return json({ id: user.id, username: user.username || null, first_name: user.first_name || null });
+      const [ledger, identities] = await Promise.all([readLedger(env), readIdentities(env)]);
+      const { myMemberId } = identityInfo(identities, ledger.state, user.id);
+      return json({
+        id: user.id, username: user.username || null,
+        first_name: user.first_name || null, memberId: myMemberId,
+      });
+    }
+
+    if (url.pathname === "/api/claim" && request.method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "bad json" }, 400); }
+      const memberId = body && body.memberId;
+      if (!isStr(memberId, 64) || !memberId) return json({ error: "bad memberId" }, 400);
+      const [ledger, identities] = await Promise.all([readLedger(env), readIdentities(env)]);
+      if (!ledger.state.members.some((m) => m.id === memberId)) {
+        return json({ error: "این عضو توی دفتر نیست؛ مینی‌اپ رو ببند و دوباره باز کن." }, 404);
+      }
+      const owner = identities.byMember[memberId];
+      if (owner !== undefined && Number(owner) !== user.id) {
+        return json({ error: "این عضو قبلاً به یه اکانت تلگرام دیگه وصل شده." }, 409);
+      }
+      const previous = identities.byUser[String(user.id)];
+      if (previous && previous !== memberId) delete identities.byMember[previous];
+      identities.byUser[String(user.id)] = memberId;
+      identities.byMember[memberId] = user.id;
+      await env.DONG_KV.put("identities", JSON.stringify(identities));
+      return json({ ok: true, ...identityInfo(identities, ledger.state, user.id) });
     }
 
     if (url.pathname === "/api/cards" && request.method === "GET") {
@@ -211,6 +308,22 @@ export default {
       return json({ error: "receipt not found" }, 404);
     }
     if (receiptMatch && request.method === "DELETE") {
+      /* Only the uploader or a party to the payment may delete a
+         receipt, so a third party cannot wipe a pending proof. */
+      const raw = await env.DONG_KV.get("receipt:" + receiptMatch[1]);
+      if (raw) {
+        let uploadedBy = null;
+        try { uploadedBy = JSON.parse(raw).uploadedBy; } catch { /* ignore */ }
+        if (uploadedBy !== user.id) {
+          const [ledger, identities] = await Promise.all([readLedger(env), readIdentities(env)]);
+          const { myMemberId } = identityInfo(identities, ledger.state, user.id);
+          const payment = (ledger.state.payments || [])
+            .find((p) => p.receiptId === receiptMatch[1]);
+          if (!payment || (myMemberId !== payment.toId && myMemberId !== payment.fromId)) {
+            return json({ error: "فقط پرداخت‌کننده یا گیرنده می‌تونه این رسید رو حذف کنه." }, 403);
+          }
+        }
+      }
       if (typeof env.DONG_KV.delete === "function") {
         await env.DONG_KV.delete("receipt:" + receiptMatch[1]);
       }
@@ -218,7 +331,8 @@ export default {
     }
 
     if (url.pathname === "/api/state" && request.method === "GET") {
-      return json(await readLedger(env));
+      const [ledger, identities] = await Promise.all([readLedger(env), readIdentities(env)]);
+      return json({ ...ledger, ...identityInfo(identities, ledger.state, user.id) });
     }
 
     if (url.pathname === "/api/state" && request.method === "PUT") {
@@ -228,9 +342,14 @@ export default {
         return json({ error: "bad state" }, 400);
       }
       if (JSON.stringify(body.state).length > 262144) return json({ error: "state too large" }, 413);
-      const current = await readLedger(env);
+      const [current, identities] = await Promise.all([readLedger(env), readIdentities(env)]);
+      const info = identityInfo(identities, current.state, user.id);
       if (body.version !== current.version) {
-        return json({ error: "version conflict", ...current }, 409);
+        return json({ error: "version conflict", ...current, ...info }, 409);
+      }
+      const changeError = paymentChangeError(current.state, body.state, info.myMemberId);
+      if (changeError) {
+        return json({ error: changeError, ...current, ...info }, 403);
       }
       const doc = {
         version: current.version + 1,
@@ -239,7 +358,10 @@ export default {
         updatedBy: user.id,
       };
       await env.DONG_KV.put("state", JSON.stringify(doc));
-      return json({ version: doc.version, updatedAt: doc.updatedAt });
+      return json({
+        version: doc.version, updatedAt: doc.updatedAt,
+        ...identityInfo(identities, doc.state, user.id),
+      });
     }
 
     return json({ error: "not found" }, 404);
