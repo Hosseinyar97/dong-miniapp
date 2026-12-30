@@ -101,14 +101,6 @@
   .muted{color:var(--muted); font-size:13px}
   .empty{color:var(--muted); text-align:center; padding:18px 12px;
          border:1.5px dashed var(--line); border-radius:var(--radius-sm)}
-  .bank-card{display:flex; justify-content:space-between; align-items:center; gap:10px;
-             padding:13px 14px; margin-bottom:8px; border-radius:var(--radius-sm); background:var(--inset)}
-  .bank-card:last-child{margin-bottom:0}
-  .card-number{direction:ltr; unicode-bidi:isolate; text-align:right; font-size:14.5px;
-               font-variant-numeric:tabular-nums; letter-spacing:.6px; white-space:nowrap}
-  .copy-card{flex:0 0 auto; min-height:44px; background:var(--accent); color:#fff;
-             padding:9px 18px; font-weight:800; border-radius:12px}
-  .copy-card.copied{background:var(--ok)}
   .note{font-size:12.5px; color:var(--muted); line-height:1.9}
   .tx-actions{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center}
   .approve-btn{background:var(--ok); color:#fff; min-height:42px; padding:8px 16px; font-weight:800}
@@ -178,12 +170,6 @@
 <section class="card">
   <h2>📊 سهم هر نفر از صندوق</h2>
   <div id="shares"></div>
-</section>
-
-<section class="card">
-  <h2>💳 کارت واریز به صندوق</h2>
-  <div id="bankCards"></div>
-  <p class="note">برای واریز، روی «کپی» بزن؛ شماره بدون فاصله کپی می‌شه. بعدش واریزت رو بالا ثبت کن تا خزانه‌دار تأییدش کنه.</p>
 </section>
 
 <section class="card">
@@ -394,50 +380,6 @@ function totals() {
   return { inSum, outSum, pending, balance: inSum - outSum };
 }
 
-/* ---------- Bank cards (from the backend, never in this file) ---------- */
-const formatCardNumber = (n) => n.replace(/(\d{4})(?=\d)/g, "$1 ");
-function renderBankCards(cards) {
-  document.getElementById("bankCards").innerHTML = cards.map((c) =>
-    `<div class="bank-card"><div><b>${esc(c.name)}</b>` +
-    `<div class="card-number">${formatCardNumber(c.number)}</div></div>` +
-    `<button class="copy-card" data-copy-card="${c.number}" type="button">کپی</button></div>`).join("");
-}
-async function loadBankCards() {
-  const box = document.getElementById("bankCards");
-  if (!syncEnabled()) {
-    box.innerHTML = `<p class="note">برای دیدن شماره کارت، مینی‌اپ رو از داخل تلگرام باز کن.</p>`;
-    return;
-  }
-  box.innerHTML = `<p class="note">در حال گرفتن شماره کارت‌ها…</p>`;
-  try {
-    const { status, data } = await apiFetch("/api/cards");
-    if (status !== 200 || !Array.isArray(data.cards) || !data.cards.length) throw new Error("http " + status);
-    renderBankCards(data.cards);
-  } catch (e) {
-    box.innerHTML = `<p class="note">گرفتن شماره کارت‌ها از بک‌اند نشد؛ مینی‌اپ رو ببند و دوباره باز کن.</p>`;
-  }
-}
-async function copyCardNumber(btn) {
-  const number = btn.dataset.copyCard;
-  let copied = false;
-  try { await navigator.clipboard.writeText(number); copied = true; }
-  catch (e) {
-    const ta = document.createElement("textarea");
-    ta.value = number;
-    ta.style.position = "fixed"; ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.focus(); ta.select();
-    try { copied = document.execCommand("copy"); } catch (err) {}
-    ta.remove();
-  }
-  if (!copied) return alertBox("کپی نشد؛ شماره رو دستی وارد کن:\n" + number);
-  const prev = btn.textContent;
-  btn.textContent = "کپی شد ✅";
-  btn.classList.add("copied");
-  haptic("success");
-  setTimeout(() => { btn.textContent = prev; btn.classList.remove("copied"); }, 1800);
-}
-
 /* ---------- Receipts (compressed here, stored by the backend) ---------- */
 const receiptCache = {};
 const openReceipts = new Set();
@@ -533,9 +475,9 @@ function render() {
   const treasurerName = state.treasurerId ? nameOf(state.treasurerId) : null;
   $("depNote").textContent = treasurerName
     ? (isTreasurer()
-        ? "تو خزانه‌داری 🏦 واریزی که ثبت کنی همون لحظه تأیید و وارد موجودی صندوق می‌شه."
-        : `واریز اول «در انتظار تأیید» می‌مونه تا ${treasurerName} (خزانه‌دار) تأییدش کنه؛ بعدش وارد موجودی صندوق می‌شه.`)
-    : "هنوز خزانه‌دار انتخاب نشده؛ پایین صفحه خزانه‌دار رو مشخص کنید تا واریزها با تأیید اون وارد صندوق بشن.";
+        ? "تو خزانه‌داری 🏦 شماره کارتت داخل مینی‌اپ نیست؛ خودت شماره رو به بچه‌ها بده تا بهت واریز کنن. واریزی که ثبت کنی همون لحظه تأیید و وارد موجودی صندوق می‌شه."
+        : `شماره کارت داخل مینی‌اپ نیست؛ به شماره‌ای که ${treasurerName} (خزانه‌دار) بهتون می‌ده واریز کن، بعد اینجا ثبتش کن. واریز اول «در انتظار تأیید» می‌مونه تا خزانه‌دار تأییدش کنه؛ بعدش وارد موجودی صندوق می‌شه.`)
+    : "هنوز خزانه‌دار انتخاب نشده؛ پایین صفحه خزانه‌دار رو مشخص کنید. کسی که خزانه‌دار می‌شه شماره کارتش رو خودش به بقیه می‌ده و واریزها به اون انجام می‌شه؛ شماره کارت داخل مینی‌اپ نمیاد.";
   $("expNoteText").textContent = treasurerName && !isTreasurer()
     ? `خرجی که ثبت کنی «در انتظار تأیید» می‌مونه تا ${treasurerName} (خزانه‌دار) تأییدش کنه.`
     : "خرج توسعه از موجودی صندوق کم می‌شه؛ رسید یا فاکتورش رو هم می‌تونی پیوست کنی.";
@@ -691,9 +633,8 @@ async function addTransaction(type) {
 }
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-copy-card],[data-filter],[data-approve],[data-receipt],[data-del-tx],[data-del-member],[data-claim-identity],[data-quick]");
+  const el = ev.target.closest("[data-filter],[data-approve],[data-receipt],[data-del-tx],[data-del-member],[data-claim-identity],[data-quick]");
   if (!el) return;
-  if (el.dataset.copyCard) return copyCardNumber(el);
   if (el.dataset.filter) { txFilter = el.dataset.filter; return render(); }
   if (el.dataset.quick) { $("depAmount").value = faNum(Number(el.dataset.quick)); return; }
   if (el.hasAttribute("data-claim-identity")) return claimIdentity();
@@ -778,7 +719,6 @@ for (const id of ["depAmount", "expAmount", "goalAmount"]) {
 
 render();
 loadRemote();
-loadBankCards();
 </script>
 </body>
 </html>
