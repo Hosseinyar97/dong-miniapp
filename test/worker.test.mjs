@@ -408,3 +408,91 @@ test("fund: rejects malformed fund state and stale versions", async () => {
     { version: 0, state: fundSeed }), env);
   assert.equal(res.status, 409);
 });
+
+test("fund: first treasurer picks themselves, registers card, handover sets balance", async () => {
+  const env = makeEnv();
+  const initH = await makeInitData(hossein);
+  const initA = await makeInitData(aliUser);
+  const noTreasurer = {
+    members: fundSeed.members, transactions: [],
+    treasurerId: null, treasurerCard: null, goal: null,
+  };
+  let res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 0, state: noTreasurer }), env);
+  assert.equal(res.status, 200);
+  await worker.fetch(req("POST", "/api/claim", initH, { memberId: "a" }), env);
+  await worker.fetch(req("POST", "/api/claim", initA, { memberId: "b" }), env);
+
+  const cardA = "4242424242424242";
+  const cardB = "5555555555554444";
+  // ali cannot appoint hossein as the first treasurer
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 1, state: { ...noTreasurer, treasurerId: "a", treasurerCard: cardA } }), env);
+  assert.equal(res.status, 403);
+  // the first treasurer must register their card in the same step
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 1, state: { ...noTreasurer, treasurerId: "a" } }), env);
+  assert.equal(res.status, 403);
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 1, state: { ...noTreasurer, treasurerId: "a", treasurerCard: cardA } }), env);
+  assert.equal(res.status, 200);
+  const withA = { ...noTreasurer, treasurerId: "a", treasurerCard: cardA };
+  // nobody else may change the treasurer's card
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 2, state: { ...withA, treasurerCard: cardB } }), env);
+  assert.equal(res.status, 403);
+  // the treasurer can deposit to their own account, confirmed at once
+  const selfDeposit = { id: "d1", type: "deposit", memberId: "a",
+    title: "واریز خزانه‌دار", amount: 500000, status: "confirmed",
+    createdByMemberId: "a", at: 2 };
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 2, state: { ...withA, transactions: [selfDeposit] } }), env);
+  assert.equal(res.status, 200);
+  // handover must clear the old card; the new treasurer registers their own
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 3, state: { ...withA, treasurerId: "b",
+      transactions: [selfDeposit] } }), env);
+  assert.equal(res.status, 403);
+  // handover with handed-over balance 300k (ledger said 500k): the
+  // difference is a transparent handover adjustment, not a recount
+  const handover = { id: "h1", type: "handover", direction: "out",
+    memberId: "b", title: "موجودی تحویلی از خزانه‌دار قبلی",
+    amount: 200000, status: "confirmed", createdByMemberId: "a", at: 3 };
+  const withB = { ...noTreasurer, treasurerId: "b", treasurerCard: null,
+    transactions: [selfDeposit, handover] };
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 3, state: withB }), env);
+  assert.equal(res.status, 200);
+  // new treasurer registers their own card
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 4, state: { ...withB, treasurerCard: cardB } }), env);
+  assert.equal(res.status, 200);
+  const withBCard = { ...withB, treasurerCard: cardB };
+  // previous treasurer can no longer touch the card or set the balance
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 5, state: { ...withBCard, treasurerCard: cardA } }), env);
+  assert.equal(res.status, 403);
+  const adjust = { id: "h2", type: "handover", direction: "in",
+    memberId: "b", title: "ثبت موجودی خزانه", amount: 100000,
+    status: "confirmed", createdByMemberId: "b", at: 4 };
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 5, state: { ...withBCard,
+      transactions: [...withBCard.transactions, adjust] } }), env);
+  assert.equal(res.status, 403);
+  // ...but the new treasurer can set the treasury balance after handover
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 5, state: { ...withBCard,
+      transactions: [...withBCard.transactions, adjust] } }), env);
+  assert.equal(res.status, 200);
+  // malformed card / pending handover are rejected as bad state
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 6, state: { ...withBCard, treasurerCard: "123" } }), env);
+  assert.equal(res.status, 400);
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 6, state: { ...withBCard, transactions: [
+      ...withBCard.transactions, { ...adjust, id: "h3", status: "pending" }] } }), env);
+  assert.equal(res.status, 400);
+  const doc = await (await worker.fetch(req("GET", "/api/fund/state", initA), env)).json();
+  assert.equal(doc.state.treasurerId, "b");
+  assert.equal(doc.state.treasurerCard, cardB);
+});

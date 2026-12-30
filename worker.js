@@ -160,15 +160,25 @@ async function readLedger(env) {
 }
 
 /* ---- «صندوق توسعه ملی آشاوین» (group development fund) ----
- * state: { members, treasurerId, goal: {title, amount} | null,
- *          transactions: [{ id, type: "deposit" | "expense", memberId,
- *            title, amount, category?, note?, receiptId?,
+ * state: { members, treasurerId, treasurerCard (16 digits | null),
+ *          goal: {title, amount} | null,
+ *          transactions: [{ id, type: "deposit" | "expense" | "handover",
+ *            memberId, title, amount, category?, note?, receiptId?,
+ *            direction?: "in" | "out" (handover only),
  *            status: "confirmed" | "pending", at?, createdByMemberId? }] }
- * Balance = confirmed deposits - confirmed expenses. When a treasurer
- * (خزانه‌دار, the member holding the money) is set, a transaction
- * recorded by anyone else starts "pending" and only the treasurer may
- * confirm it; recorded by the treasurer it is confirmed at once. With
- * no treasurer set, transactions confirm immediately. */
+ * Balance = confirmed deposits - confirmed expenses +/- handover
+ * adjustments. The first treasurer (خزانه‌دار, the member holding the
+ * money) picks themselves and must register their own card number so
+ * everyone deposits to that card; the treasurer may also deposit to
+ * their own account (confirmed at once, like any treasurer-recorded
+ * transaction). Only the current treasurer may hand the role over;
+ * the card is cleared on handover and the new treasurer registers
+ * their own. A "handover" transaction sets the treasury balance to
+ * the amount handed over (the difference is recorded transparently,
+ * so money already in the ledger is never counted twice). When a
+ * treasurer is set, a transaction recorded by anyone else starts
+ * "pending" and only the treasurer may confirm it. With no treasurer
+ * set, transactions confirm immediately. */
 function validFundState(s) {
   if (!s || !Array.isArray(s.members) || !Array.isArray(s.transactions)) return false;
   if (s.members.length > 100 || s.transactions.length > 5000) return false;
@@ -179,6 +189,9 @@ function validFundState(s) {
     memberIds.add(m.id);
   }
   if (s.treasurerId !== undefined && s.treasurerId !== null && !isStr(s.treasurerId, 64)) return false;
+  if (s.treasurerCard !== undefined && s.treasurerCard !== null &&
+      !(typeof s.treasurerCard === "string" && /^\d{16}$/.test(s.treasurerCard))) return false;
+  if (s.treasurerCard && !s.treasurerId) return false;
   if (s.goal !== undefined && s.goal !== null) {
     if (!isStr(s.goal.title, 200) || !Number.isInteger(s.goal.amount) ||
         s.goal.amount <= 0 || s.goal.amount > 1e12) return false;
@@ -187,7 +200,11 @@ function validFundState(s) {
   for (const t of s.transactions) {
     if (!t || !isStr(t.id, 64) || txIds.has(t.id)) return false;
     txIds.add(t.id);
-    if (t.type !== "deposit" && t.type !== "expense") return false;
+    if (t.type !== "deposit" && t.type !== "expense" && t.type !== "handover") return false;
+    if (t.type === "handover") {
+      if (t.direction !== "in" && t.direction !== "out") return false;
+      if (t.status !== "confirmed") return false;
+    } else if (t.direction !== undefined) return false;
     if (!isStr(t.memberId, 64) || !isStr(t.title, 200)) return false;
     if (!Number.isInteger(t.amount) || t.amount <= 0 || t.amount > 1e12) return false;
     if (t.status !== "confirmed" && t.status !== "pending") return false;
@@ -216,7 +233,7 @@ async function readFund(env) {
     version: 0,
     state: {
       members: ledger.state.members.map((m) => ({ id: m.id, name: m.name })),
-      transactions: [], treasurerId: null, goal: null,
+      transactions: [], treasurerId: null, treasurerCard: null, goal: null,
     },
     updatedAt: null,
   };
@@ -226,19 +243,52 @@ async function readFund(env) {
    Recorded transactions are immutable except pending -> confirmed by
    the treasurer; a pending transaction may be removed by the treasurer,
    its recorder, or (for a deposit) the depositor; a confirmed one only
-   by the treasurer. The treasurer role itself may be handed over only
-   by the current treasurer (or set by anyone while unset). */
+   by the treasurer. The first treasurer picks themselves and must
+   register their own card; afterwards the role may be handed over
+   only by the current treasurer, the card is cleared on handover, and
+   only the treasurer it belongs to may register/change it. */
 function fundChangeError(currentState, newState, myMemberId, isInitialImport = false) {
   const treasurerId = currentState.treasurerId || null;
-  if (!isInitialImport && (newState.treasurerId || null) !== treasurerId &&
-      treasurerId && myMemberId !== treasurerId) {
-    return "فقط خزانه‌دار فعلی می‌تونه خزانه‌داری رو به یکی دیگه بده.";
+  const newTreasurerId = newState.treasurerId || null;
+  const currentCard = currentState.treasurerCard || null;
+  const newCard = newState.treasurerCard || null;
+  if (!isInitialImport) {
+    if (newTreasurerId !== treasurerId && treasurerId && myMemberId !== treasurerId) {
+      return "فقط خزانه‌دار فعلی می‌تونه خزانه‌داری رو به یکی دیگه بده.";
+    }
+    if (!treasurerId && newTreasurerId && myMemberId !== newTreasurerId) {
+      return "اولین خزانه‌دار رو خودش انتخاب می‌کنه؛ اول توی «من کی‌ام؟» مشخص کن کی هستی، بعد خودت رو خزانه‌دار کن و شماره کارتت رو ثبت کن.";
+    }
+    if (!treasurerId && newTreasurerId && !newCard) {
+      return "خزانه‌دار باید شماره کارتش رو هم ثبت کنه تا بقیه به همون کارت واریز کنن.";
+    }
+    if (newCard !== currentCard) {
+      /* Clearing the card is part of a handover/removal by the current
+         treasurer; registering or changing it is the owning
+         treasurer's own act, so nobody can point deposits at a card
+         the treasurer never entered. */
+      const clearingOnChange = newCard === null && newTreasurerId !== treasurerId;
+      if (!clearingOnChange && myMemberId !== newTreasurerId) {
+        return "شماره کارت خزانه‌دار رو فقط خودش می‌تونه ثبت یا عوض کنه.";
+      }
+    }
+    if (treasurerId && newTreasurerId && newTreasurerId !== treasurerId && newCard) {
+      return "موقع تعویض خزانه‌دار شماره کارت قبلی پاک می‌شه و خزانه‌دار جدید شماره کارت خودش رو ثبت می‌کنه.";
+    }
+    if (newTreasurerId && newTreasurerId === treasurerId && currentCard && !newCard) {
+      return "شماره کارت خزانه‌دار نمی‌تونه خالی بشه؛ شماره کارت جدید رو جایگزین کن.";
+    }
   }
   const current = new Map((currentState.transactions || []).map((t) => [t.id, t]));
   for (const t of newState.transactions || []) {
     if (!isInitialImport && !current.has(t.id) && t.status === "confirmed" &&
         treasurerId && myMemberId !== treasurerId) {
       return "تراکنش اول «در انتظار تأیید خزانه‌دار» ثبت می‌شه و بعد از تأیید اون توی موجودی صندوق حساب می‌شه.";
+    }
+    if (!isInitialImport && !current.has(t.id) && t.type === "handover" &&
+        (myMemberId !== treasurerId && myMemberId !== newTreasurerId ||
+         t.memberId !== newTreasurerId)) {
+      return "موجودی تحویلی خزانه رو فقط خزانه‌دار می‌تونه ثبت کنه.";
     }
   }
   const next = new Map((newState.transactions || []).map((t) => [t.id, t]));
@@ -259,6 +309,7 @@ function fundChangeError(currentState, newState, myMemberId, isInitialImport = f
         q.amount !== t.amount || (q.receiptId || null) !== (t.receiptId || null) ||
         (q.category || null) !== (t.category || null) ||
         (q.note || null) !== (t.note || null) ||
+        (q.direction || null) !== (t.direction || null) ||
         (q.createdByMemberId || null) !== (t.createdByMemberId || null)) {
       return "مشخصات تراکنش ثبت‌شده قابل تغییر نیست.";
     }
