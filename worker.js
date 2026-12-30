@@ -161,6 +161,7 @@ async function readLedger(env) {
 
 /* ---- «صندوق توسعه ملی آشاوین» (group development fund) ----
  * state: { members, treasurerId, treasurerCard (16 digits | null),
+ *          treasurerIban ("IR" + 24 digits | null, optional),
  *          goal: {title, amount} | null,
  *          transactions: [{ id, type: "deposit" | "expense" | "handover",
  *            memberId, title, amount, category?, note?, receiptId?,
@@ -169,11 +170,12 @@ async function readLedger(env) {
  * Balance = confirmed deposits - confirmed expenses +/- handover
  * adjustments. The first treasurer (خزانه‌دار, the member holding the
  * money) picks themselves and must register their own card number so
- * everyone deposits to that card; the treasurer may also deposit to
+ * everyone deposits to that card (an optional IBAN, شبا, may also be
+ * registered for پایا/ساتنا deposits); the treasurer may also deposit to
  * their own account (confirmed at once, like any treasurer-recorded
  * transaction). Only the current treasurer may hand the role over;
- * the card is cleared on handover and the new treasurer registers
- * their own. A "handover" transaction sets the treasury balance to
+ * the card and IBAN are cleared on handover and the new treasurer
+ * registers their own. A "handover" transaction sets the treasury balance to
  * the amount handed over (the difference is recorded transparently,
  * so money already in the ledger is never counted twice). When a
  * treasurer is set, a deposit recorded by anyone else starts
@@ -182,6 +184,13 @@ async function readLedger(env) {
  * treasurer, in the treasurer's own name (and with no treasurer set,
  * no expense can be recorded at all). With no treasurer set, deposits
  * confirm immediately. */
+function validIban(iban) {
+  if (typeof iban !== "string" || !/^IR\d{24}$/.test(iban)) return false;
+  const rearranged = iban.slice(4) + "1827" + iban.slice(2, 4); /* I=18, R=27 */
+  let rem = 0;
+  for (const ch of rearranged) rem = (rem * 10 + Number(ch)) % 97;
+  return rem === 1;
+}
 function validFundState(s) {
   if (!s || !Array.isArray(s.members) || !Array.isArray(s.transactions)) return false;
   if (s.members.length > 100 || s.transactions.length > 5000) return false;
@@ -195,6 +204,9 @@ function validFundState(s) {
   if (s.treasurerCard !== undefined && s.treasurerCard !== null &&
       !(typeof s.treasurerCard === "string" && /^\d{16}$/.test(s.treasurerCard))) return false;
   if (s.treasurerCard && !s.treasurerId) return false;
+  if (s.treasurerIban !== undefined && s.treasurerIban !== null &&
+      !validIban(s.treasurerIban)) return false;
+  if (s.treasurerIban && !s.treasurerId) return false;
   if (s.goal !== undefined && s.goal !== null) {
     if (!isStr(s.goal.title, 200) || !Number.isInteger(s.goal.amount) ||
         s.goal.amount <= 0 || s.goal.amount > 1e12) return false;
@@ -236,7 +248,7 @@ async function readFund(env) {
     version: 0,
     state: {
       members: ledger.state.members.map((m) => ({ id: m.id, name: m.name })),
-      transactions: [], treasurerId: null, treasurerCard: null, goal: null,
+      transactions: [], treasurerId: null, treasurerCard: null, treasurerIban: null, goal: null,
     },
     updatedAt: null,
   };
@@ -247,14 +259,17 @@ async function readFund(env) {
    the treasurer; a pending transaction may be removed by the treasurer,
    its recorder, or (for a deposit) the depositor; a confirmed one only
    by the treasurer. The first treasurer picks themselves and must
-   register their own card; afterwards the role may be handed over
-   only by the current treasurer, the card is cleared on handover, and
-   only the treasurer it belongs to may register/change it. */
+   register their own card (IBAN optional); afterwards the role may be
+   handed over only by the current treasurer, the card and IBAN are
+   cleared on handover, and only the treasurer they belong to may
+   register/change them. */
 function fundChangeError(currentState, newState, myMemberId, isInitialImport = false) {
   const treasurerId = currentState.treasurerId || null;
   const newTreasurerId = newState.treasurerId || null;
   const currentCard = currentState.treasurerCard || null;
   const newCard = newState.treasurerCard || null;
+  const currentIban = currentState.treasurerIban || null;
+  const newIban = newState.treasurerIban || null;
   if (!isInitialImport) {
     if (newTreasurerId !== treasurerId && treasurerId && myMemberId !== treasurerId) {
       return "فقط خزانه‌دار فعلی می‌تونه خزانه‌داری رو به یکی دیگه بده.";
@@ -280,6 +295,21 @@ function fundChangeError(currentState, newState, myMemberId, isInitialImport = f
     }
     if (newTreasurerId && newTreasurerId === treasurerId && currentCard && !newCard) {
       return "شماره کارت خزانه‌دار نمی‌تونه خالی بشه؛ شماره کارت جدید رو جایگزین کن.";
+    }
+    if (newIban !== currentIban) {
+      /* Same ownership rule as the card: clearing is part of a
+         handover/removal by the current treasurer; registering or
+         changing the IBAN is the owning treasurer's own act. */
+      const clearingOnChange = newIban === null && newTreasurerId !== treasurerId;
+      if (!clearingOnChange && myMemberId !== newTreasurerId) {
+        return "شماره شبای خزانه‌دار رو فقط خودش می‌تونه ثبت یا عوض کنه.";
+      }
+    }
+    if (treasurerId && newTreasurerId && newTreasurerId !== treasurerId && newIban) {
+      return "موقع تعویض خزانه‌دار شماره شبای قبلی پاک می‌شه و خزانه‌دار جدید شماره شبای خودش رو ثبت می‌کنه.";
+    }
+    if (newTreasurerId && newTreasurerId === treasurerId && currentIban && !newIban) {
+      return "شماره شبای خزانه‌دار نمی‌تونه خالی بشه؛ شماره شبای جدید رو جایگزین کن.";
     }
   }
   const current = new Map((currentState.transactions || []).map((t) => [t.id, t]));

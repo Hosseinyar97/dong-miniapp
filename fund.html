@@ -100,6 +100,8 @@
   .badge-confirmed{color:var(--ok); font-weight:700; font-size:12.5px}
   .card-num{direction:ltr; unicode-bidi:embed; font-weight:800; letter-spacing:.5px}
   input.card-input{direction:ltr; text-align:left; letter-spacing:1px}
+  .card-num.iban-num{font-size:13px; letter-spacing:0; overflow-wrap:anywhere}
+  .iban-row{display:flex; justify-content:space-between; align-items:center; gap:8px}
   .muted{color:var(--muted); font-size:13px}
   .empty{color:var(--muted); text-align:center; padding:18px 12px;
          border:1.5px dashed var(--line); border-radius:var(--radius-sm)}
@@ -197,6 +199,9 @@
   <label for="treasurerCard">💳 شماره کارت خزانه‌دار (۱۶ رقم)</label>
   <input id="treasurerCard" class="card-input" type="text" inputmode="numeric"
          placeholder="6037 0000 0000 0000" autocomplete="off">
+  <label for="treasurerIban">🏦 شماره شبای خزانه‌دار (اختیاری — برای واریز پایا/ساتنا)</label>
+  <input id="treasurerIban" class="card-input" type="text" dir="ltr"
+         placeholder="IR00 0000 0000 0000 0000 0000 00" autocomplete="off">
   <label for="handoverBalance">🏦 موجودی تحویلی خزانه (تومان) — موقع تعویض خزانه‌دار</label>
   <input id="handoverBalance" type="text" inputmode="numeric"
          placeholder="مثلاً: ۲٬۵۰۰٬۰۰۰ — خالی یعنی موجودی فعلی دست‌نخوره" autocomplete="off">
@@ -233,6 +238,7 @@ function normalizeState(s) {
   if (!Array.isArray(s.transactions)) s.transactions = [];
   if (s.treasurerId === undefined) s.treasurerId = null;
   if (s.treasurerCard === undefined) s.treasurerCard = null;
+  if (s.treasurerIban === undefined) s.treasurerIban = null;
   if (s.goal === undefined) s.goal = null;
   return s;
 }
@@ -241,7 +247,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) { const s = JSON.parse(raw); if (s && Array.isArray(s.members)) return normalizeState(s); }
   } catch (e) {}
-  return { members: [], transactions: [], treasurerId: null, treasurerCard: null, goal: null };
+  return { members: [], transactions: [], treasurerId: null, treasurerCard: null, treasurerIban: null, goal: null };
 }
 let state = load();
 function save() {
@@ -397,6 +403,24 @@ function validCard(digits) {
   }
   return sum % 10 === 0;
 }
+/* Treasurer's IBAN (شبا): optional, stored as "IR" + 24 digits. The
+   mod-97 check catches a mistyped digit before money is sent by
+   پایا/ساتنا to a wrong account. Bare 24 digits get the IR prefix. */
+function parseIban(str) {
+  const en = String(str || "")
+    .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+    .replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
+    .toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return /^\d/.test(en) ? "IR" + en : en;
+}
+const formatIban = (iban) => String(iban || "").replace(/(.{4})(?=.)/g, "$1 ");
+function validIban(iban) {
+  if (!/^IR\d{24}$/.test(iban)) return false;
+  const rearranged = iban.slice(4) + "1827" + iban.slice(2, 4); /* I=18, R=27 */
+  let rem = 0;
+  for (const ch of rearranged) rem = (rem * 10 + Number(ch)) % 97;
+  return rem === 1;
+}
 const nameOf = (id) => { const m = state.members.find((x) => x.id === id); return m ? m.name : "عضو حذف‌شده"; };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const isTreasurer = () => Boolean(state.treasurerId) && myMemberId === state.treasurerId;
@@ -520,12 +544,25 @@ function render() {
       ($("treasurerSelect").value || "") === (state.treasurerId || "")) {
     cardInput.value = state.treasurerCard ? formatCard(state.treasurerCard) : "";
   }
+  const ibanInput = $("treasurerIban");
+  if (document.activeElement !== ibanInput &&
+      ($("treasurerSelect").value || "") === (state.treasurerId || "")) {
+    ibanInput.value = state.treasurerIban ? formatIban(state.treasurerIban) : "";
+  }
   $("treasurerCardBox").innerHTML = treasurerName
-    ? (state.treasurerCard
+    ? (state.treasurerCard || state.treasurerIban
         ? `<div class="share"><div class="top"><span>🏦 خزانه‌دار: <b>${esc(treasurerName)}</b></span>` +
-          `<button class="ghost" data-copy-card type="button">کپی شماره کارت 📋</button></div>` +
-          `<div class="muted">واریز به این کارت انجام می‌شه:</div>` +
-          `<div class="card-num">${formatCard(state.treasurerCard)}</div></div>`
+          (state.treasurerCard
+            ? `<button class="ghost" data-copy-card type="button">کپی شماره کارت 📋</button>` : "") +
+          `</div>` +
+          (state.treasurerCard
+            ? `<div class="muted">واریز به این کارت انجام می‌شه:</div>` +
+              `<div class="card-num">${formatCard(state.treasurerCard)}</div>` : "") +
+          (state.treasurerIban
+            ? `<div class="muted" style="margin-top:8px">شماره شبا (برای واریز پایا/ساتنا):</div>` +
+              `<div class="iban-row"><div class="card-num iban-num">${formatIban(state.treasurerIban)}</div>` +
+              `<button class="ghost" data-copy-iban type="button">کپی شبا 📋</button></div>` : "") +
+          `</div>`
         : `<div class="empty">🏦 خزانه‌دار «${esc(treasurerName)}» است ولی هنوز شماره کارتش رو ثبت نکرده؛ ` +
           (isTreasurer() ? "پایین صفحه شماره کارتت رو ثبت کن تا بقیه به کارتت واریز کنن."
                          : "خودش باید پایین صفحه شماره کارتش رو ثبت کنه تا واریزها به کارت اون انجام بشه.") +
@@ -534,13 +571,13 @@ function render() {
   $("depNote").textContent = treasurerName
     ? (isTreasurer()
         ? "تو خزانه‌داری 🏦 بقیه به شماره کارتت واریز می‌کنن؛ خودت هم می‌تونی به حساب خودت واریز کنی. واریزی که ثبت کنی همون لحظه تأیید و وارد موجودی صندوق می‌شه."
-        : `به شماره کارت ${treasurerName} (خزانه‌دار) واریز کن، بعد اینجا ثبتش کن. واریز اول «در انتظار تأیید» می‌مونه تا خزانه‌دار تأییدش کنه؛ بعدش وارد موجودی صندوق می‌شه.`)
+        : `به شماره کارت${state.treasurerIban ? " یا شبای" : ""} ${treasurerName} (خزانه‌دار) واریز کن، بعد اینجا ثبتش کن. واریز اول «در انتظار تأیید» می‌مونه تا خزانه‌دار تأییدش کنه؛ بعدش وارد موجودی صندوق می‌شه.`)
     : "هنوز خزانه‌دار انتخاب نشده؛ پایین صفحه اولین خزانه‌دار خودش رو انتخاب و شماره کارتش رو ثبت می‌کنه تا واریزها به کارت اون انجام بشه.";
   $("treasurerNote").textContent = !treasurerName
     ? "هنوز خزانه‌دار نداریم. اولین نفر که می‌خواد خزانه‌دار بشه، اول توی «من کی‌ام؟» خودش رو مشخص می‌کنه، بعد خودش رو انتخاب و شماره کارتش رو ثبت می‌کنه تا بقیه به همون کارت واریز کنن؛ خودش هم می‌تونه به حساب خودش واریز کنه."
     : isTreasurer()
       ? (state.treasurerCard
-          ? "تو خزانه‌داری 🏦 شماره کارتت بالای صفحه برای بقیه نمایش داده می‌شه و می‌تونی همین‌جا عوضش کنی. برای تعویض خزانه‌دار، نفر بعدی رو انتخاب کن و اگه از خزانه پولی مونده که تحویلش می‌دی، موجودی تحویلی رو وارد کن؛ شماره کارت نفر بعدی رو خودش بعد از تحویل ثبت می‌کنه."
+          ? "تو خزانه‌داری 🏦 " + (state.treasurerIban ? "شماره کارت و شبای تو بالای صفحه برای بقیه نمایش داده می‌شه" : "شماره کارتت بالای صفحه برای بقیه نمایش داده می‌شه؛ شماره شبای خودت رو هم می‌تونی همین‌جا ثبت کنی تا برای واریز پایا/ساتنا نمایش داده بشه") + " و می‌تونی همین‌جا عوضشون کنی. برای تعویض خزانه‌دار، نفر بعدی رو انتخاب کن و اگه از خزانه پولی مونده که تحویلش می‌دی، موجودی تحویلی رو وارد کن؛ شماره کارت و شبای نفر بعدی رو خودش بعد از تحویل ثبت می‌کنه."
           : "تو خزانه‌داری ولی شماره کارتت ثبت نشده؛ شماره کارتت رو همین‌جا ثبت کن تا بقیه بدونن به کجا واریز کنن.")
       : `خزانه‌دار فعلی «${treasurerName}» است و واریزها به شماره کارت اون انجام می‌شه. تعویض خزانه‌داری فقط با خود خزانه‌دار فعلیه؛ بعد از تحویل، خزانه‌دار جدید شماره کارت خودش رو ثبت می‌کنه.`;
   $("expNoteText").textContent = !treasurerName
@@ -713,21 +750,23 @@ async function addTransaction(type) {
 }
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-filter],[data-approve],[data-receipt],[data-del-tx],[data-del-member],[data-claim-identity],[data-quick],[data-copy-card]");
+  const el = ev.target.closest("[data-filter],[data-approve],[data-receipt],[data-del-tx],[data-del-member],[data-claim-identity],[data-quick],[data-copy-card],[data-copy-iban]");
   if (!el) return;
   if (el.dataset.filter) { txFilter = el.dataset.filter; return render(); }
   if (el.dataset.quick) { $("depAmount").value = faNum(Number(el.dataset.quick)); return; }
-  if (el.hasAttribute("data-copy-card")) {
-    if (!state.treasurerCard) return;
-    try { await navigator.clipboard.writeText(state.treasurerCard); }
+  if (el.hasAttribute("data-copy-card") || el.hasAttribute("data-copy-iban")) {
+    const isIban = el.hasAttribute("data-copy-iban");
+    const value = isIban ? state.treasurerIban : state.treasurerCard;
+    if (!value) return;
+    try { await navigator.clipboard.writeText(value); }
     catch (e) {
       const ta = document.createElement("textarea");
-      ta.value = state.treasurerCard; document.body.appendChild(ta); ta.select();
+      ta.value = value; document.body.appendChild(ta); ta.select();
       try { document.execCommand("copy"); } catch (e2) {}
       ta.remove();
     }
     haptic("success");
-    return alertBox("شماره کارت خزانه‌دار کپی شد 💳");
+    return alertBox(isIban ? "شماره شبای خزانه‌دار کپی شد 🏦" : "شماره کارت خزانه‌دار کپی شد 💳");
   }
   if (el.hasAttribute("data-claim-identity")) return claimIdentity();
   if (el.dataset.receipt) return toggleReceipt(el.dataset.receipt);
@@ -756,7 +795,7 @@ document.addEventListener("click", async (ev) => {
     const ok = await confirmBox("«" + m.name + "» از اعضای صندوق حذف بشه؟");
     if (!ok) return;
     state.members = state.members.filter((x) => x.id !== m.id);
-    if (state.treasurerId === m.id) { state.treasurerId = null; state.treasurerCard = null; }
+    if (state.treasurerId === m.id) { state.treasurerId = null; state.treasurerCard = null; state.treasurerIban = null; }
     save(); render();
   }
 });
@@ -778,14 +817,21 @@ $("treasurerSelect").addEventListener("change", () => {
   $("treasurerCard").value =
     ($("treasurerSelect").value || "") === (state.treasurerId || "") && state.treasurerCard
       ? formatCard(state.treasurerCard) : "";
+  $("treasurerIban").value =
+    ($("treasurerSelect").value || "") === (state.treasurerId || "") && state.treasurerIban
+      ? formatIban(state.treasurerIban) : "";
 });
 $("treasurerCard").addEventListener("input", (ev) => {
   ev.target.value = formatCard(parseCard(ev.target.value).slice(0, 16));
+});
+$("treasurerIban").addEventListener("input", (ev) => {
+  ev.target.value = formatIban(parseIban(ev.target.value).slice(0, 26));
 });
 $("saveTreasurer").addEventListener("click", async () => {
   const id = $("treasurerSelect").value || null;
   const prevId = state.treasurerId || null;
   const card = parseCard($("treasurerCard").value);
+  const iban = parseIban($("treasurerIban").value);
   const handoverRaw = $("handoverBalance").value.trim();
   const hasHandover = handoverRaw !== "";
   const handoverAmount = parseAmount(handoverRaw);
@@ -807,33 +853,48 @@ $("saveTreasurer").addEventListener("click", async () => {
   if (handingOver && card && card !== (state.treasurerCard || "")) {
     return alertBox("شماره کارت خزانه‌دار جدید رو خودش بعد از تحویل ثبت می‌کنه؛ فیلد شماره کارت رو خالی کن و فقط تعویض و موجودی تحویلی رو ثبت کن.");
   }
+  if (handingOver && iban && iban !== (state.treasurerIban || "")) {
+    return alertBox("شماره شبای خزانه‌دار جدید رو خودش بعد از تحویل ثبت می‌کنه؛ فیلد شماره شبا رو خالی کن و فقط تعویض و موجودی تحویلی رو ثبت کن.");
+  }
   if ((becomingTreasurer || (id && id === prevId)) && !validCard(card)) {
     return alertBox("شماره کارت خزانه‌دار رو کامل و درست وارد کن (۱۶ رقم)؛ بقیه به همین کارت واریز می‌کنن.");
   }
-  if (id && id === prevId && card === (state.treasurerCard || "") && !hasHandover) {
-    return alertBox("خزانه‌دار همین حالا «" + nameOf(id) + "» است و شماره کارتش هم ثبت شده.");
+  /* IBAN is optional to add, but once registered it can only be
+     replaced (like the card), never silently cleared. */
+  if ((becomingTreasurer || (id && id === prevId)) && iban && !validIban(iban)) {
+    return alertBox("شماره شبا رو کامل و درست وارد کن (IR و ۲۴ رقم)؛ رقم‌هاش رو چک کن، یا اگه نمی‌خوای ثبتش کنی فیلدش رو خالی بذار.");
   }
+  if (id && id === prevId && state.treasurerIban && !iban) {
+    return alertBox("شماره شبای ثبت‌شده رو نمی‌شه خالی کرد؛ اگه عوض شده، شماره شبای جدید رو جایگزین کن.");
+  }
+  if (id && id === prevId && card === (state.treasurerCard || "") &&
+      iban === (state.treasurerIban || "") && !hasHandover) {
+    return alertBox("خزانه‌دار همین حالا «" + nameOf(id) + "» است و شماره کارت" +
+      (state.treasurerIban ? " و شباش" : "") + " هم ثبت شده.");
+  }
+  const ibanLine = iban ? " شماره شبا: " + formatIban(iban) + "." : "";
   const balanceLine = hasHandover
     ? " موجودی خزانه هم روی " + faNum(handoverAmount) + " تومان تنظیم می‌شه (موجودی فعلی: " +
       faNum(currentBalance) + " تومان) و اختلافش به‌صورت تراکنش «تحویل خزانه» شفاف ثبت می‌شه تا پول دوباره شمرده نشه."
     : "";
   const ok = await confirmBox(!id
-    ? "خزانه‌دار حذف بشه؟ اون‌وقت تراکنش‌ها بدون تأیید وارد موجودی می‌شن و شماره کارت خزانه‌دار هم پاک می‌شه."
+    ? "خزانه‌دار حذف بشه؟ اون‌وقت تراکنش‌ها بدون تأیید وارد موجودی می‌شن و شماره کارت و شبای خزانه‌دار هم پاک می‌شه."
     : becomingTreasurer
       ? "«" + nameOf(id) + "» بشه اولین خزانه‌دار صندوق و واریزها به کارت " + formatCard(card) +
-        " انجام بشه؟ خودش هم می‌تونه به حساب خودش واریز کنه." + balanceLine
+        " انجام بشه؟" + ibanLine + " خودش هم می‌تونه به حساب خودش واریز کنه." + balanceLine
       : handingOver
         ? "خزانه‌داری از «" + nameOf(prevId) + "» به «" + nameOf(id) + "» برسه؟" +
           (hasHandover ? balanceLine
                        : " موجودی فعلی صندوق (" + faNum(currentBalance) +
                          " تومان) تحویل خزانه‌دار جدید حساب می‌شه.") +
-          " شماره کارت «" + nameOf(id) + "» رو خودش بعد از تحویل ثبت می‌کنه تا واریزها به کارت اون انجام بشه."
-        : "شماره کارت خزانه‌دار «" + nameOf(id) + "» روی " + formatCard(card) + " ثبت بشه؟" + balanceLine);
+          " شماره کارت و شبای «" + nameOf(id) + "» رو خودش بعد از تحویل ثبت می‌کنه تا واریزها به حساب اون انجام بشه."
+        : "شماره کارت خزانه‌دار «" + nameOf(id) + "» روی " + formatCard(card) + " ثبت بشه؟" + ibanLine + balanceLine);
   if (!ok) { render(); return; }
   state.treasurerId = id;
-  /* Card stays only with its owner: first treasurer / same treasurer
-     registers it here; on handover or removal it is cleared. */
+  /* Card and IBAN stay only with their owner: first treasurer / same
+     treasurer registers them here; on handover or removal both clear. */
   state.treasurerCard = id && (becomingTreasurer || id === prevId) ? card : null;
+  state.treasurerIban = id && (becomingTreasurer || id === prevId) ? (iban || null) : null;
   if (id && hasHandover) {
     const delta = handoverAmount - currentBalance;
     if (delta !== 0) {
@@ -851,8 +912,8 @@ $("saveTreasurer").addEventListener("click", async () => {
   save(); render(); haptic("success");
   alertBox(!id ? "خزانه‌دار حذف شد."
     : handingOver
-      ? "خزانه‌داری به «" + nameOf(id) + "» رسید 🏦 حالا خودش شماره کارتش رو ثبت کنه تا بقیه به کارت اون واریز کنن."
-      : "ثبت شد 🏦 واریزها به شماره کارت «" + nameOf(id) + "» انجام می‌شن؛ خودش هم می‌تونه به حساب خودش واریز کنه.");
+      ? "خزانه‌داری به «" + nameOf(id) + "» رسید 🏦 حالا خودش شماره کارت و شباش رو ثبت کنه تا بقیه به حساب اون واریز کنن."
+      : "ثبت شد 🏦 واریزها به شماره کارت" + (iban ? " و شبای" : "") + " «" + nameOf(id) + "» انجام می‌شن؛ خودش هم می‌تونه به حساب خودش واریز کنه.");
 });
 $("saveGoal").addEventListener("click", () => {
   const title = $("goalTitle").value.trim();

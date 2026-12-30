@@ -497,6 +497,61 @@ test("fund: first treasurer picks themselves, registers card, handover sets bala
   assert.equal(doc.state.treasurerCard, cardB);
 });
 
+test("fund: treasurer IBAN (شبا) is optional, owner-only, cleared on handover", async () => {
+  const env = makeEnv();
+  const initH = await makeInitData(hossein);
+  const initA = await makeInitData(aliUser);
+  const noTreasurer = {
+    members: fundSeed.members, transactions: [],
+    treasurerId: null, treasurerCard: null, treasurerIban: null, goal: null,
+  };
+  // synthetic IBANs with valid mod-97 check digits
+  const ibanA = "IR641234567890123456789012";
+  const ibanB = "IR449876543210987654321098";
+  let res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 0, state: noTreasurer }), env);
+  assert.equal(res.status, 200);
+  await worker.fetch(req("POST", "/api/claim", initH, { memberId: "a" }), env);
+  await worker.fetch(req("POST", "/api/claim", initA, { memberId: "b" }), env);
+  // first treasurer registers card + IBAN together
+  const withA = { ...noTreasurer, treasurerId: "a",
+    treasurerCard: "4242424242424242", treasurerIban: ibanA };
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 1, state: withA }), env);
+  assert.equal(res.status, 200);
+  // nobody else may change or clear the treasurer's IBAN
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 2, state: { ...withA, treasurerIban: ibanB } }), env);
+  assert.equal(res.status, 403);
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 2, state: { ...withA, treasurerIban: null } }), env);
+  assert.equal(res.status, 403);
+  // once registered the IBAN can be replaced but not cleared,
+  // and a bad check digit is malformed state
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 2, state: { ...withA, treasurerIban: null } }), env);
+  assert.equal(res.status, 403);
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 2, state: { ...withA, treasurerIban: "IR001234567890123456789012" } }), env);
+  assert.equal(res.status, 400);
+  // handover must clear the old IBAN along with the card
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 2, state: { ...withA, treasurerId: "b", treasurerCard: null } }), env);
+  assert.equal(res.status, 403);
+  const withB = { ...noTreasurer, treasurerId: "b" };
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 2, state: withB }), env);
+  assert.equal(res.status, 200);
+  // new treasurer registers their own card + IBAN; IBAN stays optional
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 3, state: { ...withB, treasurerCard: "5555555555554444",
+      treasurerIban: ibanB } }), env);
+  assert.equal(res.status, 200);
+  const doc = await (await worker.fetch(req("GET", "/api/fund/state", initA), env)).json();
+  assert.equal(doc.state.treasurerId, "b");
+  assert.equal(doc.state.treasurerIban, ibanB);
+});
+
 test("fund: only the treasurer may spend from the treasury", async () => {
   const env = makeEnv();
   const initH = await makeInitData(hossein);
