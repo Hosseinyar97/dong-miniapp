@@ -500,6 +500,14 @@ function render() {
 
   refillSelect("depMember");
   refillSelect("expMember");
+  /* Only the treasurer spends from the treasury, so the spender is
+     always the treasurer; lock the picker to them once one is set. */
+  if (state.treasurerId) {
+    $("expMember").value = state.treasurerId;
+    $("expMember").disabled = true;
+  } else {
+    $("expMember").disabled = false;
+  }
   const treasurerPrev = $("treasurerSelect").value || state.treasurerId || "";
   $("treasurerSelect").innerHTML = memberOptions(treasurerPrev, "— هنوز انتخاب نشده —");
   $("treasurerSelect").value = treasurerPrev;
@@ -535,9 +543,11 @@ function render() {
           ? "تو خزانه‌داری 🏦 شماره کارتت بالای صفحه برای بقیه نمایش داده می‌شه و می‌تونی همین‌جا عوضش کنی. برای تعویض خزانه‌دار، نفر بعدی رو انتخاب کن و اگه از خزانه پولی مونده که تحویلش می‌دی، موجودی تحویلی رو وارد کن؛ شماره کارت نفر بعدی رو خودش بعد از تحویل ثبت می‌کنه."
           : "تو خزانه‌داری ولی شماره کارتت ثبت نشده؛ شماره کارتت رو همین‌جا ثبت کن تا بقیه بدونن به کجا واریز کنن.")
       : `خزانه‌دار فعلی «${treasurerName}» است و واریزها به شماره کارت اون انجام می‌شه. تعویض خزانه‌داری فقط با خود خزانه‌دار فعلیه؛ بعد از تحویل، خزانه‌دار جدید شماره کارت خودش رو ثبت می‌کنه.`;
-  $("expNoteText").textContent = treasurerName && !isTreasurer()
-    ? `خرجی که ثبت کنی «در انتظار تأیید» می‌مونه تا ${treasurerName} (خزانه‌دار) تأییدش کنه.`
-    : "خرج توسعه از موجودی صندوق کم می‌شه؛ رسید یا فاکتورش رو هم می‌تونی پیوست کنی.";
+  $("expNoteText").textContent = !treasurerName
+    ? "فقط خزانه‌دار می‌تونه از خزانه خرج کنه؛ تا خزانه‌دار انتخاب نشده خرجی ثبت نمی‌شه."
+    : isTreasurer()
+      ? "تو خزانه‌داری 🏦 فقط تو می‌تونی از خزانه خرج کنی؛ خرج به اسم خودت ثبت و از موجودی صندوق کم می‌شه. رسید یا فاکتورش رو هم می‌تونی پیوست کنی."
+      : `فقط ${treasurerName} (خزانه‌دار) می‌تونه از خزانه خرج کنه؛ بقیه نمی‌تونن خرج ثبت کنن.`;
 
   /* shares */
   const perMember = state.members.map((m) => {
@@ -575,7 +585,10 @@ function render() {
         const isHandover = tx.type === "handover";
         const moneyIn = isDep || (isHandover && tx.direction === "in");
         const date = tx.at ? new Date(tx.at).toLocaleDateString("fa-IR") : "";
-        const canApprove = tx.status === "pending" && (isTreasurer() || !state.treasurerId);
+        const canApprove = tx.status === "pending" && (isTreasurer() || !state.treasurerId) &&
+          /* Only the treasurer spends: a pending expense in anyone
+             else's name cannot be confirmed, only deleted. */
+          (tx.type !== "expense" || !state.treasurerId || tx.memberId === state.treasurerId);
         const canDelete = tx.status === "pending"
           ? (isTreasurer() || !state.treasurerId || myMemberId === tx.createdByMemberId || myMemberId === tx.memberId)
           : (isTreasurer() || !state.treasurerId);
@@ -638,7 +651,15 @@ function render() {
 /* ---------- Actions ---------- */
 async function addTransaction(type) {
   const isDep = type === "deposit";
-  const memberId = $(isDep ? "depMember" : "expMember").value;
+  /* Only the treasurer may spend from the treasury (enforced on the
+     server too); offline single-phone use stays as before. */
+  if (!isDep && syncEnabled() && !isTreasurer()) {
+    return alertBox(state.treasurerId
+      ? "فقط " + nameOf(state.treasurerId) + " (خزانه‌دار) می‌تونه از خزانه خرج کنه."
+      : "فقط خزانه‌دار می‌تونه از خزانه خرج کنه؛ اول پایین صفحه خزانه‌دار رو انتخاب کنید.");
+  }
+  const memberId = isDep ? $("depMember").value
+    : (state.treasurerId || $("expMember").value);
   const amount = parseAmount($(isDep ? "depAmount" : "expAmount").value);
   if (!state.members.length) return alertBox("اول پایین صفحه اعضا رو اضافه کن.");
   if (!memberId) return alertBox(isDep ? "مشخص کن کی واریز می‌کنه." : "مشخص کن کی خرج کرده.");

@@ -176,9 +176,12 @@ async function readLedger(env) {
  * their own. A "handover" transaction sets the treasury balance to
  * the amount handed over (the difference is recorded transparently,
  * so money already in the ledger is never counted twice). When a
- * treasurer is set, a transaction recorded by anyone else starts
- * "pending" and only the treasurer may confirm it. With no treasurer
- * set, transactions confirm immediately. */
+ * treasurer is set, a deposit recorded by anyone else starts
+ * "pending" and only the treasurer may confirm it. Only the treasurer
+ * may spend from the treasury: an expense can be recorded only by the
+ * treasurer, in the treasurer's own name (and with no treasurer set,
+ * no expense can be recorded at all). With no treasurer set, deposits
+ * confirm immediately. */
 function validFundState(s) {
   if (!s || !Array.isArray(s.members) || !Array.isArray(s.transactions)) return false;
   if (s.members.length > 100 || s.transactions.length > 5000) return false;
@@ -281,6 +284,13 @@ function fundChangeError(currentState, newState, myMemberId, isInitialImport = f
   }
   const current = new Map((currentState.transactions || []).map((t) => [t.id, t]));
   for (const t of newState.transactions || []) {
+    /* Only the treasurer may spend from the treasury, and only in
+       their own name; nobody else can record an expense, pending or
+       confirmed, and no expense exists before a treasurer is set. */
+    if (!isInitialImport && !current.has(t.id) && t.type === "expense" &&
+        (!treasurerId || myMemberId !== treasurerId || t.memberId !== treasurerId)) {
+      return "فقط خزانه‌دار می‌تونه از خزانه خرج کنه؛ خرج رو خود خزانه‌دار و به اسم خودش ثبت می‌کنه.";
+    }
     if (!isInitialImport && !current.has(t.id) && t.status === "confirmed" &&
         treasurerId && myMemberId !== treasurerId) {
       return "تراکنش اول «در انتظار تأیید خزانه‌دار» ثبت می‌شه و بعد از تأیید اون توی موجودی صندوق حساب می‌شه.";
@@ -319,6 +329,11 @@ function fundChangeError(currentState, newState, myMemberId, isInitialImport = f
       }
       if (treasurerId && myMemberId !== treasurerId) {
         return "فقط خزانه‌دار می‌تونه این تراکنش رو تأیید کنه.";
+      }
+      /* A pending expense in anyone else's name (recorded before this
+         rule) cannot be confirmed into a spend either; delete it. */
+      if (t.type === "expense" && treasurerId && t.memberId !== treasurerId) {
+        return "فقط خزانه‌دار می‌تونه از خزانه خرج کنه؛ این خرج به اسم خزانه‌دار نیست و تأیید نمی‌شه، حذفش کن.";
       }
     }
   }

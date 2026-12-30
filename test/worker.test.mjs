@@ -496,3 +496,61 @@ test("fund: first treasurer picks themselves, registers card, handover sets bala
   assert.equal(doc.state.treasurerId, "b");
   assert.equal(doc.state.treasurerCard, cardB);
 });
+
+test("fund: only the treasurer may spend from the treasury", async () => {
+  const env = makeEnv();
+  const initH = await makeInitData(hossein);
+  const initA = await makeInitData(aliUser);
+  // seed includes a pending expense in ali's name (pre-rule leftover)
+  const legacy = { id: "x0", type: "expense", memberId: "b", title: "خرج قدیمی",
+    amount: 100000, status: "pending", createdByMemberId: "b", at: 1 };
+  const seed = { ...fundSeed, transactions: [legacy] };
+  await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 0, state: seed }), env);
+  await worker.fetch(req("POST", "/api/claim", initH, { memberId: "a" }), env);
+  await worker.fetch(req("POST", "/api/claim", initA, { memberId: "b" }), env);
+
+  const aliExpense = { id: "x1", type: "expense", memberId: "b", title: "سرور",
+    amount: 200000, status: "pending", createdByMemberId: "b", at: 2 };
+  // ali cannot record an expense at all, pending or confirmed
+  let res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 1, state: { ...seed, transactions: [legacy, aliExpense] } }), env);
+  assert.equal(res.status, 403);
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 1, state: { ...seed,
+      transactions: [legacy, { ...aliExpense, status: "confirmed" }] } }), env);
+  assert.equal(res.status, 403);
+  // nor can ali record one in the treasurer's name
+  res = await worker.fetch(req("PUT", "/api/fund/state", initA,
+    { version: 1, state: { ...seed,
+      transactions: [legacy, { ...aliExpense, memberId: "a" }] } }), env);
+  assert.equal(res.status, 403);
+  // the treasurer cannot confirm the legacy expense in ali's name
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 1, state: { ...seed,
+      transactions: [{ ...legacy, status: "confirmed" }] } }), env);
+  assert.equal(res.status, 403);
+  // nor record an expense in someone else's name
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 1, state: { ...seed, transactions: [legacy,
+      { ...aliExpense, id: "x2", status: "confirmed", createdByMemberId: "a" }] } }), env);
+  assert.equal(res.status, 403);
+  // the treasurer spends in their own name, confirmed at once,
+  // and can delete the legacy pending expense in the same write
+  const own = { id: "x3", type: "expense", memberId: "a", title: "دامنه",
+    amount: 300000, status: "confirmed", createdByMemberId: "a", at: 3 };
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 1, state: { ...seed, transactions: [own] } }), env);
+  assert.equal(res.status, 200);
+
+  // with no treasurer set, nobody can spend yet
+  const env2 = makeEnv();
+  const noTreasurer = { members: fundSeed.members, transactions: [],
+    treasurerId: null, treasurerCard: null, goal: null };
+  await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 0, state: noTreasurer }), env2);
+  await worker.fetch(req("POST", "/api/claim", initH, { memberId: "a" }), env2);
+  res = await worker.fetch(req("PUT", "/api/fund/state", initH,
+    { version: 1, state: { ...noTreasurer, transactions: [own] } }), env2);
+  assert.equal(res.status, 403);
+});
