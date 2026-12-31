@@ -11,15 +11,16 @@ id = "c8046bbdeb12490db355a7185ff37a8b"
 #   wrangler secret put BANK_CARDS   (JSON: [{"name":"...","number":"..."}])
 # Group announcements: every ledger change is announced (funny tone,
 # with mentions) only inside each app's own Telegram topic (Hossein,
-# 2026-12-31): dong in its topic in «رفقای جان» (-1003914108892),
+# 2026-12-31): dong in «دنگ هزینه ها» in «رفقای جان» (-1003914108892),
 # fund in «اتاق فکر» (same forum supergroup, topic 465, revealed by
 # Hossein's «@Shamsoallahbot مقصد صندوق» ping there on 2026-12-31).
-# Fund announcements are on; dong stays off until Hossein pings
-# «@Shamsoallahbot مقصد دنگ» inside the dong topic, so nothing lands
-# in a group's general area.
+# «دنگ هزینه ها» is the forum's General topic renamed (topic 1): its
+# messages carry no message_thread_id and Telegram rejects sends with
+# message_thread_id: 1, so worker.js omits the field for topic 1 and
+# the announcement lands in that topic (verified 2026-12-31).
 [vars]
-# DONG_GROUP_CHAT_ID = "-1003914108892"
-# DONG_TOPIC_ID = "<dong topic message_thread_id>"
+DONG_GROUP_CHAT_ID = "-1003914108892"
+DONG_TOPIC_ID = "1"
 FUND_GROUP_CHAT_ID = "-1003914108892"
 FUND_TOPIC_ID = "465"
 

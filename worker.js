@@ -446,8 +446,9 @@ function paymentChangeError(currentState, newState, myMemberId, isInitialImport 
  * FUND_GROUP_CHAT_ID, each falling back to GROUP_CHAT_ID; when none
  * is set, announcements are off. DONG_TOPIC_ID / FUND_TOPIC_ID
  * (forum message_thread_id) route each app's announcements into its
- * own topic; announcements must only go to those topics, never to a
- * group's general area. Announcing never fails the save:
+ * own topic; announcements must only go to those topics (the dong
+ * topic is the renamed General topic, id 1 — see announce()).
+ * Announcing never fails the save:
  * send errors are swallowed. The initial import (version 0) is not
  * announced, so restoring a ledger does not spam the group. */
 const escHtml = (s) => String(s ?? "")
@@ -641,7 +642,11 @@ async function announce(env, chatIdRaw, texts, topicIdRaw) {
   const chatId = Number(chatIdRaw);
   if (!Number.isInteger(chatId) || chatId === 0 || !texts.length) return;
   const topicId = Number(topicIdRaw);
-  const thread = Number.isInteger(topicId) && topicId > 0
+  // Topic 1 is the forum's General topic (here renamed «دنگ هزینه ها»):
+  // its messages arrive with no message_thread_id, and Telegram rejects
+  // sends that pass message_thread_id: 1 ("message thread not found",
+  // verified 2026-12-31), so it must be addressed by omitting the field.
+  const thread = Number.isInteger(topicId) && topicId > 1
     ? { message_thread_id: topicId } : {};
   const token = cleanToken(env.BOT_TOKEN);
   for (const text of texts.slice(0, 6)) {

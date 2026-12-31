@@ -710,3 +710,25 @@ test("announcement failure never breaks saving; no chat id means silent", async 
     globalThis.fetch = original;
   }
 });
+
+test("dong topic 1 (renamed General topic) announces without message_thread_id", async () => {
+  const cap = captureTelegram();
+  try {
+    const env = makeEnv({ DONG_GROUP_CHAT_ID: "-1003914108892",
+      DONG_TOPIC_ID: "1" });
+    const init = await makeInitData(hossein);
+    await worker.fetch(req("PUT", "/api/state", init, { version: 0, state: state1 }), env);
+    const res = await worker.fetch(req("PUT", "/api/state", init,
+      { version: 1, state: { ...state1, expenses: [...state1.expenses,
+        { id: "e4", title: "نان", amount: 30000, payerId: "a",
+          participantIds: ["a"], at: 10 }] } }), env);
+    assert.equal(res.status, 200);
+    assert.equal(cap.sent.length, 1);
+    assert.equal(cap.sent[0].body.chat_id, -1003914108892);
+    // Telegram rejects message_thread_id: 1; the General topic is
+    // addressed by omitting the field.
+    assert.equal("message_thread_id" in cap.sent[0].body, false);
+  } finally {
+    cap.restore();
+  }
+});
