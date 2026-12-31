@@ -434,8 +434,226 @@ function paymentChangeError(currentState, newState, myMemberId, isInitialImport 
   return null;
 }
 
+/* ---- group announcements («اطلاع‌رسانی گروهی») ----
+ * After every successful state write the old and new ledgers are
+ * diffed and each change (new expense, payment recorded/approved/
+ * rejected, fund deposit confirmed, treasurer spending, ...) is
+ * announced in the Telegram group with a funny, rotating tone and a
+ * real mention (tg://user?id=...) of the person who did it, plus the
+ * other party where there is one. A member who has not claimed their
+ * Telegram identity yet is named in bold instead of mentioned.
+ * Chat ids come from plain-text vars: DONG_GROUP_CHAT_ID and
+ * FUND_GROUP_CHAT_ID, each falling back to GROUP_CHAT_ID; when none
+ * is set, announcements are off. Announcing never fails the save:
+ * send errors are swallowed. The initial import (version 0) is not
+ * announced, so restoring a ledger does not spam the group. */
+const escHtml = (s) => String(s ?? "")
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const faNum = (n) => {
+  const digits = "۰۱۲۳۴۵۶۷۸۹";
+  return String(Math.round(Math.abs(n)))
+    .replace(/\B(?=(\d{3})+(?!\d))/g, "٬")
+    .replace(/\d/g, (d) => digits[Number(d)]);
+};
+const faAmount = (n) => `${faNum(n)} تومان`;
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+function mentioner(state, identities, actorUser, myMemberId) {
+  const names = new Map((state.members || []).map((m) => [m.id, m.name]));
+  const mention = (memberId) => {
+    const name = names.get(memberId) || "یه نفر";
+    const tgId = identities.byMember[memberId] ||
+      (memberId === myMemberId ? actorUser.id : null);
+    return tgId
+      ? `<a href="tg://user?id=${tgId}">${escHtml(name)}</a>`
+      : `<b>${escHtml(name)}</b>`;
+  };
+  const actorName = (myMemberId && names.get(myMemberId)) ||
+    actorUser.first_name || actorUser.username || "یه نفر";
+  const actor = `<a href="tg://user?id=${actorUser.id}">${escHtml(actorName)}</a>`;
+  return { mention, actor, names };
+}
+
+function dongAnnouncements(oldState, newState, identities, actorUser, myMemberId) {
+  const { mention, actor } = mentioner(newState, identities, actorUser, myMemberId);
+  const out = [];
+  const oldExpenses = new Map((oldState.expenses || []).map((e) => [e.id, e]));
+  const newExpenses = new Map((newState.expenses || []).map((e) => [e.id, e]));
+  for (const e of newState.expenses || []) {
+    if (oldExpenses.has(e.id)) continue;
+    const payer = mention(e.payerId);
+    const parts = e.participantIds || [];
+    const share = parts.length ? Math.round(e.amount / parts.length) : e.amount;
+    const who = parts.map((id) => mention(id)).join("، ");
+    out.push(pick([
+      `🧾 بچه‌ها بچه‌ها! ${actor} یه خرج تازه ثبت کرد: «${escHtml(e.title)}» به مبلغ ${faAmount(e.amount)} 😄 پولش رو ${payer} داده و دنگش بین ${who} تقسیم می‌شه؛ سهم هر نفر حدود ${faAmount(share)}. دفتر دنگ به‌روز شد، کسی قسر درنره! 😏`,
+      `💸 خبر فوری از دفتر دنگ! ${actor} خرج «${escHtml(e.title)}» رو ثبت کرد: ${faAmount(e.amount)}، پرداخت‌کننده ${payer} 🙌 شریک‌های این خرج: ${who}. سهم هر نفر تقریباً ${faAmount(share)}؛ لطفاً با لبخند تسویه کنید 😁`,
+      `🍽️ یه خرج جدید افتاد توی دفتر! ${actor} نوشت: «${escHtml(e.title)}» — ${faAmount(e.amount)} که ${payer} حساب کرده. دنگ‌خورها: ${who} (نفری حدود ${faAmount(share)}). شمسی همه‌چیز رو زیر نظر داره 👀`,
+      `📒 ثبت شد، مهر خورد، رفت توی دفتر! ${actor} خرج «${escHtml(e.title)}» (${faAmount(e.amount)}) رو اضافه کرد؛ پول از جیب ${payer} رفته و سهم ${who} نفری حدود ${faAmount(share)} می‌شه. دمت گرم ${payer} ❤️`,
+      `🎲 چرخ دنگ چرخید و این بار نوبت «${escHtml(e.title)}» شد! ${actor} ثبتش کرد: ${faAmount(e.amount)}، پرداخت با ${payer}، تقسیم بین ${who}. سهم هر نفر حدود ${faAmount(share)}؛ آماده‌ی تسویه باشید رفقا 😎`,
+    ]));
+  }
+  for (const e of oldState.expenses || []) {
+    if (newExpenses.has(e.id)) continue;
+    out.push(pick([
+      `🗑️ ${actor} خرج «${escHtml(e.title)}» (${faAmount(e.amount)}) رو از دفتر دنگ حذف کرد. اشتباه شده بود یا پشیمون شد؟ هرچی بود، دیگه نیست! 😅`,
+      `🧹 یه خرج از دفتر پرید! ${actor} «${escHtml(e.title)}» به مبلغ ${faAmount(e.amount)} رو پاک کرد. دنگ‌ها رو دوباره حساب کنید رفقا 👀`,
+    ]));
+  }
+  const oldPayments = new Map((oldState.payments || []).map((p) => [p.id, p]));
+  const newPayments = new Map((newState.payments || []).map((p) => [p.id, p]));
+  for (const p of newState.payments || []) {
+    const before = oldPayments.get(p.id);
+    const from = mention(p.fromId);
+    const to = mention(p.toId);
+    if (!before && p.status === "pending") {
+      out.push(pick([
+        `⏳ ${from} می‌گه ${faAmount(p.amount)} به ${to} داده و منتظر تأییدشه! ${to} جان، رسید رو دیدی؟ تأیید کن تا دفتر آروم بگیره 😄`,
+        `💌 یه پرداخت در انتظار تأییده: ${from} مبلغ ${faAmount(p.amount)} برای ${to} ثبت کرده. ${to} عزیز، یه نگاه بنداز و اگه درسته مهر تأیید رو بزن ✅`,
+        `🕊️ خبر پرداخت رسید! ${from} مبلغ ${faAmount(p.amount)} به ${to} پرداخت کرده و حالا توپ توی زمین ${to}ـه؛ تأییدش کن رفیق 😏`,
+      ]));
+    } else if (!before && p.status === "paid") {
+      out.push(pick([
+        `✅ تسویه شد! ${from} مبلغ ${faAmount(p.amount)} به ${to} داد و ${to} هم تأییدش کرد. دفتر دنگ یه نفس راحت کشید 😌🎉`,
+        `🤝 دست دادن و تسویه! پرداخت ${faAmount(p.amount)} از ${from} به ${to} ثبت و تأیید شد. آفرین به این خوش‌حسابی 👏`,
+        `💰 پول به صاحبش رسید: ${from} مبلغ ${faAmount(p.amount)} به ${to} پرداخت کرد و کار تمومه. شمسی شاهد بود 👀✨`,
+      ]));
+    } else if (before && before.status === "pending" && p.status === "paid") {
+      out.push(pick([
+        `🎉 تأیید شد! ${to} پرداخت ${faAmount(p.amount)} از طرف ${from} رو تأیید کرد. این دنگ هم به خیر و خوشی بسته شد 😄`,
+        `✅ ${to} مهر تأیید رو زد: پرداخت ${faAmount(p.amount)} از ${from} قبول شد. خوش‌حساب‌ها رو دوست داریم ❤️`,
+        `🏁 خط پایان این پرداخت: ${from} مبلغ ${faAmount(p.amount)} رو داده بود، ${to} هم تأیید کرد. تمام! 😎`,
+      ]));
+    }
+  }
+  for (const p of oldState.payments || []) {
+    if (newPayments.has(p.id)) continue;
+    const from = mention(p.fromId);
+    const to = mention(p.toId);
+    if (p.status === "pending") {
+      out.push(pick([
+        `🚫 پرداخت ${faAmount(p.amount)} از ${from} به ${to} رد/لغو شد و از دفتر رفت. ${actor} این تصمیم رو گرفت؛ اگه اشتباهیه دوباره ثبتش کنید 😅`,
+        `↩️ یه پرداخت در انتظار از دفتر حذف شد: ${faAmount(p.amount)} از ${from} به ${to}، به دست ${actor}. دنگ همچنان سر جاشه 👀`,
+      ]));
+    } else {
+      out.push(pick([
+        `↩️ ${actor} تسویه‌ی ${faAmount(p.amount)} بین ${from} و ${to} رو برگردوند. این بدهی دوباره زنده شد! 😬`,
+        `🔙 پرداخت تأییدشده‌ی ${faAmount(p.amount)} از ${from} به ${to} توسط ${actor} لغو شد؛ دفتر دنگ دوباره حساب‌وکتاب می‌خواد 🧮`,
+      ]));
+    }
+  }
+  const oldMembers = new Set((oldState.members || []).map((m) => m.id));
+  for (const m of newState.members || []) {
+    if (oldMembers.has(m.id)) continue;
+    out.push(pick([
+      `👋 عضو تازه به دفتر دنگ اضافه شد: ${mention(m.id)}! خوش اومدی رفیق، از این به بعد دنگ‌ها شامل تو هم می‌شه 😄`,
+      `🎊 ${mention(m.id)} به جمع دنگ‌خورها پیوست! ${actor} ثبتش کرد؛ به خانواده‌ی خوش‌حساب‌ها خوش اومدی ❤️`,
+    ]));
+  }
+  return out;
+}
+
+function fundBalance(state) {
+  let balance = 0;
+  for (const t of state.transactions || []) {
+    if (t.status !== "confirmed") continue;
+    if (t.type === "deposit") balance += t.amount;
+    else if (t.type === "expense") balance -= t.amount;
+    else if (t.type === "handover") balance += t.direction === "in" ? t.amount : -t.amount;
+  }
+  return balance;
+}
+
+function fundAnnouncements(oldState, newState, identities, actorUser, myMemberId) {
+  const { mention, actor } = mentioner(newState, identities, actorUser, myMemberId);
+  const out = [];
+  const treasurer = newState.treasurerId ? mention(newState.treasurerId) : null;
+  const balance = faAmount(fundBalance(newState));
+  const oldTx = new Map((oldState.transactions || []).map((t) => [t.id, t]));
+  const newTx = new Map((newState.transactions || []).map((t) => [t.id, t]));
+  for (const t of newState.transactions || []) {
+    const before = oldTx.get(t.id);
+    const who = mention(t.memberId);
+    if (!before && t.type === "deposit" && t.status === "pending") {
+      out.push(pick([
+        `🏦 ${who} مبلغ ${faAmount(t.amount)} به صندوق توسعه ملی آشاوین واریز کرد و ثبتش کرد! ${treasurer ? `${treasurer} جان، خزانه‌دار عزیز، تأییدش کن تا رسمی بشه 😄` : "منتظر تأیید خزانه‌دار می‌مونه 😄"}`,
+        `💚 یه واریز تازه به صندوق رسید: ${who} مبلغ ${faAmount(t.amount)} ریخت توی خزانه‌ی آشاوین! ${treasurer ? `${treasurer}، مهر تأیید رو بزن رفیق ✅` : ""} دمت گرم ${who} 🙌`,
+        `🌱 صندوق داره جون می‌گیره! ${who} مبلغ ${faAmount(t.amount)} واریز کرد و در انتظار تأیید${treasurer ? ` ${treasurer}` : " خزانه‌دار"}ـه. آشاوین به شما افتخار می‌کنه 😎`,
+        `🪙 صدای سکه اومد! ${who} مبلغ ${faAmount(t.amount)} به صندوق توسعه واریز کرد. ${treasurer ? `${treasurer} جان تأیید کن تا موجودی آپدیت بشه 👀` : ""}`,
+      ]));
+    } else if (!before && t.type === "deposit" && t.status === "confirmed") {
+      out.push(pick([
+        `🎉 واریز قطعی شد! ${who} مبلغ ${faAmount(t.amount)} به صندوق توسعه ملی آشاوین اضافه کرد. موجودی صندوق الان ${balance}ـه 💰`,
+        `🏦 خزانه پرتر شد: واریز ${faAmount(t.amount)} از ${who} ثبت و تأیید شد. موجودی فعلی صندوق: ${balance} 😄`,
+        `💚 ${who} با ${faAmount(t.amount)} صندوق رو تقویت کرد! موجودی آشاوین رسید به ${balance}. دمت گرم رفیق 🙌`,
+      ]));
+    } else if (!before && t.type === "expense") {
+      const note = t.note ? ` (${escHtml(t.note)})` : "";
+      out.push(pick([
+        `🛒 خزانه‌دار دست به خرید شد! ${who} برای «${escHtml(t.title)}»${note} مبلغ ${faAmount(t.amount)} از صندوق توسعه خرج کرد. موجودی صندوق الان ${balance}ـه 👀`,
+        `💸 از خزانه‌ی آشاوین خرج شد: ${who} مبلغ ${faAmount(t.amount)} برای «${escHtml(t.title)}»${note} پرداخت کرد. موجودی باقی‌مونده: ${balance} 😄`,
+        `🧾 خرید تازه‌ی صندوق ثبت شد! ${who} مبلغ ${faAmount(t.amount)} بابت «${escHtml(t.title)}»${note} خرج کرد؛ موجودی صندوق: ${balance}. شفاف و تمیز، مثل همیشه ✨`,
+        `🏗️ توسعه‌ی آشاوین ادامه داره! ${who} مبلغ ${faAmount(t.amount)} برای «${escHtml(t.title)}»${note} از صندوق برداشت. موجودی الان ${balance}ـه 😎`,
+      ]));
+    } else if (!before && t.type === "handover") {
+      out.push(pick([
+        `🔑 موجودی تحویلی خزانه ثبت شد و موجودی صندوق توسعه ملی آشاوین الان ${balance}ـه. ${actor} این رو ثبت کرد؛ خزانه‌دار فعلی: ${treasurer || "نامشخص"} 🏦`,
+        `📦 تحویل خزانه انجام شد! موجودی صندوق روی ${balance} تنظیم شد و ${treasurer || "خزانه‌دار"} نگهبانشه 😄`,
+      ]));
+    } else if (before && before.status === "pending" && t.status === "confirmed") {
+      if (t.type === "deposit") {
+        out.push(pick([
+          `✅ تأیید شد! ${treasurer || actor} واریز ${faAmount(t.amount)} از ${who} رو تأیید کرد. موجودی صندوق توسعه ملی آشاوین الان ${balance}ـه 🎉`,
+          `🏦 واریز ${who} به مبلغ ${faAmount(t.amount)} رسمی شد! موجودی خزانه‌ی آشاوین: ${balance} 💚`,
+          `🪙 مهر تأیید خورد: ${who} مبلغ ${faAmount(t.amount)} به صندوق داده بود و حالا قطعی شد. موجودی: ${balance} 😄`,
+        ]));
+      } else {
+        out.push(`✅ تراکنش «${escHtml(t.title)}» به مبلغ ${faAmount(t.amount)} تأیید شد. موجودی صندوق الان ${balance}ـه 🏦`);
+      }
+    }
+  }
+  for (const t of oldState.transactions || []) {
+    if (newTx.has(t.id)) continue;
+    const who = mention(t.memberId);
+    const kind = t.type === "deposit" ? "واریز" : t.type === "expense" ? "خرج" : "تراکنش";
+    out.push(pick([
+      `🗑️ ${kind} «${escHtml(t.title)}» به مبلغ ${faAmount(t.amount)} از ${who} از صندوق حذف شد؛ ${actor} حذفش کرد. موجودی صندوق الان ${balance}ـه 👀`,
+      `↩️ یه ${kind} از دفتر صندوق پرید: «${escHtml(t.title)}» (${faAmount(t.amount)}) از ${who}، به دست ${actor}. موجودی فعلی: ${balance} 🧮`,
+    ]));
+  }
+  if ((oldState.treasurerId || null) !== (newState.treasurerId || null) &&
+      newState.treasurerId) {
+    out.push(pick([
+      `👑 خزانه‌دار تازه‌ی صندوق توسعه ملی آشاوین: ${mention(newState.treasurerId)}! کلید خزانه دست توئه رفیق، مواظبش باش 😄🔑`,
+      `🏦 سکان خزانه‌ی آشاوین رسید به ${mention(newState.treasurerId)}! از این به بعد واریزها رو اون تأیید می‌کنه و خرج‌ها با اونه 😎`,
+    ]));
+  }
+  return out;
+}
+
+/* Send announcements to the group; never throws, so a Telegram hiccup
+   cannot break saving the ledger. At most a handful of messages per
+   write, so a bulk edit cannot flood the group. */
+async function announce(env, chatIdRaw, texts) {
+  const chatId = Number(chatIdRaw);
+  if (!Number.isInteger(chatId) || chatId === 0 || !texts.length) return;
+  const token = cleanToken(env.BOT_TOKEN);
+  for (const text of texts.slice(0, 6)) {
+    try {
+      await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId, text, parse_mode: "HTML",
+          disable_web_page_preview: true,
+        }),
+      });
+    } catch { /* announcement is best-effort */ }
+  }
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (!url.pathname.startsWith("/api/")) return json({ error: "not found" }, 404);
@@ -591,6 +809,13 @@ export default {
         updatedBy: user.id,
       };
       await env.DONG_KV.put("state", JSON.stringify(doc));
+      if (current.version > 0) {
+        const sending = announce(
+          env, env.DONG_GROUP_CHAT_ID || env.GROUP_CHAT_ID,
+          dongAnnouncements(current.state, doc.state, identities, user, info.myMemberId));
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(sending);
+        else await sending;
+      }
       return json({
         version: doc.version, updatedAt: doc.updatedAt,
         ...identityInfo(identities, doc.state, user.id),
@@ -626,6 +851,13 @@ export default {
         updatedBy: user.id,
       };
       await env.DONG_KV.put("fund-state", JSON.stringify(doc));
+      if (current.version > 0) {
+        const sending = announce(
+          env, env.FUND_GROUP_CHAT_ID || env.GROUP_CHAT_ID,
+          fundAnnouncements(current.state, doc.state, identities, user, info.myMemberId));
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(sending);
+        else await sending;
+      }
       return json({
         version: doc.version, updatedAt: doc.updatedAt,
         ...identityInfo(identities, doc.state, user.id),

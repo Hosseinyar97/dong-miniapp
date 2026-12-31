@@ -9,6 +9,12 @@ id = "c8046bbdeb12490db355a7185ff37a8b"
 # Secrets (never commit the values):
 #   wrangler secret put BOT_TOKEN
 #   wrangler secret put BANK_CARDS   (JSON: [{"name":"...","number":"..."}])
+# Group announcements: every ledger change is announced (funny tone,
+# with mentions) in this Telegram group. DONG_GROUP_CHAT_ID /
+# FUND_GROUP_CHAT_ID override it per app.
+[vars]
+GROUP_CHAT_ID = "-1003914108892"
+
 # Optional: restrict the shared ledger to specific Telegram user ids:
 # [vars]
 # ALLOWED_USER_IDS = "123456789,987654321"

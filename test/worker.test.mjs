@@ -609,3 +609,99 @@ test("fund: only the treasurer may spend from the treasury", async () => {
     { version: 1, state: { ...noTreasurer, transactions: [own] } }), env2);
   assert.equal(res.status, 403);
 });
+
+/* ---- group announcements ---- */
+function captureTelegram() {
+  const sent = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    sent.push({ url: String(url), body: JSON.parse(opts.body) });
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+  return { sent, restore: () => { globalThis.fetch = original; } };
+}
+
+test("announces dong expense/payment and fund deposit/expense to the group with mentions", async () => {
+  const cap = captureTelegram();
+  try {
+    const env = makeEnv({ GROUP_CHAT_ID: "-1001234567890" });
+    const initH = await makeInitData(hossein);
+    const initA = await makeInitData(aliUser);
+    // initial import is not announced
+    await worker.fetch(req("PUT", "/api/state", initH, { version: 0, state: state1 }), env);
+    assert.equal(cap.sent.length, 0);
+    await worker.fetch(req("POST", "/api/claim", initH, { memberId: "a" }), env);
+    await worker.fetch(req("POST", "/api/claim", initA, { memberId: "b" }), env);
+
+    // new expense by ali (payer ali, shared with hossein)
+    const withExpense = { ...state1, expenses: [...state1.expenses,
+      { id: "e2", title: "پیتزا", amount: 600000, payerId: "b",
+        participantIds: ["a", "b"], at: 5 }] };
+    let res = await worker.fetch(req("PUT", "/api/state", initA,
+      { version: 1, state: withExpense }), env);
+    assert.equal(res.status, 200);
+    assert.equal(cap.sent.length, 1);
+    let msg = cap.sent[0];
+    assert.ok(msg.url.includes("/sendMessage"));
+    assert.equal(msg.body.chat_id, -1001234567890);
+    assert.equal(msg.body.parse_mode, "HTML");
+    assert.ok(msg.body.text.includes("پیتزا"));
+    assert.ok(msg.body.text.includes("tg://user?id=222")); // ali mentioned
+    assert.ok(msg.body.text.includes("tg://user?id=111")); // hossein mentioned
+    assert.ok(msg.body.text.includes("۶۰۰٬۰۰۰ تومان"));
+
+    // pending payment hossein -> ali, then ali approves
+    const pending = { ...withExpense, payments: [
+      { id: "p9", fromId: "a", toId: "b", amount: 300000, status: "pending", at: 6 }] };
+    await worker.fetch(req("PUT", "/api/state", initH, { version: 2, state: pending }), env);
+    assert.equal(cap.sent.length, 2);
+    assert.ok(cap.sent[1].body.text.includes("۳۰۰٬۰۰۰ تومان"));
+    const paid = { ...pending, payments: [{ ...pending.payments[0], status: "paid" }] };
+    await worker.fetch(req("PUT", "/api/state", initA, { version: 3, state: paid }), env);
+    assert.equal(cap.sent.length, 3);
+
+    // fund: ali deposits (pending), treasurer hossein confirms, then spends
+    const fund = { members: state1.members, transactions: [],
+      treasurerId: "a", treasurerCard: "4242424242424242", goal: null };
+    await worker.fetch(req("PUT", "/api/fund/state", initH, { version: 0, state: fund }), env);
+    assert.equal(cap.sent.length, 3); // fund initial import silent too
+    const dep = { id: "d9", type: "deposit", memberId: "b", title: "واریز",
+      amount: 1000000, status: "pending", createdByMemberId: "b", at: 7 };
+    await worker.fetch(req("PUT", "/api/fund/state", initA,
+      { version: 1, state: { ...fund, transactions: [dep] } }), env);
+    assert.equal(cap.sent.length, 4);
+    assert.ok(cap.sent[3].body.text.includes("tg://user?id=222"));
+    assert.ok(cap.sent[3].body.text.includes("۱٬۰۰۰٬۰۰۰ تومان"));
+    const confirmed = { ...fund, transactions: [{ ...dep, status: "confirmed" }] };
+    await worker.fetch(req("PUT", "/api/fund/state", initH,
+      { version: 2, state: confirmed }), env);
+    assert.equal(cap.sent.length, 5);
+    const spent = { ...confirmed, transactions: [...confirmed.transactions,
+      { id: "x9", type: "expense", memberId: "a", title: "سرور", amount: 400000,
+        status: "confirmed", createdByMemberId: "a", at: 8 }] };
+    await worker.fetch(req("PUT", "/api/fund/state", initH,
+      { version: 3, state: spent }), env);
+    assert.equal(cap.sent.length, 6);
+    assert.ok(cap.sent[5].body.text.includes("سرور"));
+    assert.ok(cap.sent[5].body.text.includes("۶۰۰٬۰۰۰ تومان")); // balance left
+  } finally {
+    cap.restore();
+  }
+});
+
+test("announcement failure never breaks saving; no chat id means silent", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("telegram down"); };
+  try {
+    const env = makeEnv({ GROUP_CHAT_ID: "-1001234567890" });
+    const init = await makeInitData(hossein);
+    await worker.fetch(req("PUT", "/api/state", init, { version: 0, state: state1 }), env);
+    const res = await worker.fetch(req("PUT", "/api/state", init,
+      { version: 1, state: { ...state1, expenses: [...state1.expenses,
+        { id: "e3", title: "چای", amount: 50000, payerId: "a",
+          participantIds: ["a"], at: 9 }] } }), env);
+    assert.equal(res.status, 200);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
