@@ -444,7 +444,10 @@ function paymentChangeError(currentState, newState, myMemberId, isInitialImport 
  * Telegram identity yet is named in bold instead of mentioned.
  * Chat ids come from plain-text vars: DONG_GROUP_CHAT_ID and
  * FUND_GROUP_CHAT_ID, each falling back to GROUP_CHAT_ID; when none
- * is set, announcements are off. Announcing never fails the save:
+ * is set, announcements are off. DONG_TOPIC_ID / FUND_TOPIC_ID
+ * (forum message_thread_id) route each app's announcements into its
+ * own topic; announcements must only go to those topics, never to a
+ * group's general area. Announcing never fails the save:
  * send errors are swallowed. The initial import (version 0) is not
  * announced, so restoring a ledger does not spam the group. */
 const escHtml = (s) => String(s ?? "")
@@ -634,9 +637,12 @@ function fundAnnouncements(oldState, newState, identities, actorUser, myMemberId
 /* Send announcements to the group; never throws, so a Telegram hiccup
    cannot break saving the ledger. At most a handful of messages per
    write, so a bulk edit cannot flood the group. */
-async function announce(env, chatIdRaw, texts) {
+async function announce(env, chatIdRaw, texts, topicIdRaw) {
   const chatId = Number(chatIdRaw);
   if (!Number.isInteger(chatId) || chatId === 0 || !texts.length) return;
+  const topicId = Number(topicIdRaw);
+  const thread = Number.isInteger(topicId) && topicId > 0
+    ? { message_thread_id: topicId } : {};
   const token = cleanToken(env.BOT_TOKEN);
   for (const text of texts.slice(0, 6)) {
     try {
@@ -644,7 +650,7 @@ async function announce(env, chatIdRaw, texts) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          chat_id: chatId, text, parse_mode: "HTML",
+          chat_id: chatId, ...thread, text, parse_mode: "HTML",
           disable_web_page_preview: true,
         }),
       });
@@ -812,7 +818,8 @@ export default {
       if (current.version > 0) {
         const sending = announce(
           env, env.DONG_GROUP_CHAT_ID || env.GROUP_CHAT_ID,
-          dongAnnouncements(current.state, doc.state, identities, user, info.myMemberId));
+          dongAnnouncements(current.state, doc.state, identities, user, info.myMemberId),
+          env.DONG_TOPIC_ID);
         if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(sending);
         else await sending;
       }
@@ -854,7 +861,8 @@ export default {
       if (current.version > 0) {
         const sending = announce(
           env, env.FUND_GROUP_CHAT_ID || env.GROUP_CHAT_ID,
-          fundAnnouncements(current.state, doc.state, identities, user, info.myMemberId));
+          fundAnnouncements(current.state, doc.state, identities, user, info.myMemberId),
+          env.FUND_TOPIC_ID);
         if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(sending);
         else await sending;
       }

@@ -624,7 +624,9 @@ function captureTelegram() {
 test("announces dong expense/payment and fund deposit/expense to the group with mentions", async () => {
   const cap = captureTelegram();
   try {
-    const env = makeEnv({ GROUP_CHAT_ID: "-1001234567890" });
+    const env = makeEnv({ GROUP_CHAT_ID: "-1001234567890",
+      DONG_TOPIC_ID: "1111", FUND_GROUP_CHAT_ID: "-1009999999999",
+      FUND_TOPIC_ID: "2222" });
     const initH = await makeInitData(hossein);
     const initA = await makeInitData(aliUser);
     // initial import is not announced
@@ -644,6 +646,7 @@ test("announces dong expense/payment and fund deposit/expense to the group with 
     let msg = cap.sent[0];
     assert.ok(msg.url.includes("/sendMessage"));
     assert.equal(msg.body.chat_id, -1001234567890);
+    assert.equal(msg.body.message_thread_id, 1111); // dong topic only
     assert.equal(msg.body.parse_mode, "HTML");
     assert.ok(msg.body.text.includes("پیتزا"));
     assert.ok(msg.body.text.includes("tg://user?id=222")); // ali mentioned
@@ -670,6 +673,8 @@ test("announces dong expense/payment and fund deposit/expense to the group with 
     await worker.fetch(req("PUT", "/api/fund/state", initA,
       { version: 1, state: { ...fund, transactions: [dep] } }), env);
     assert.equal(cap.sent.length, 4);
+    assert.equal(cap.sent[3].body.chat_id, -1009999999999); // fund group
+    assert.equal(cap.sent[3].body.message_thread_id, 2222); // fund topic
     assert.ok(cap.sent[3].body.text.includes("tg://user?id=222"));
     assert.ok(cap.sent[3].body.text.includes("۱٬۰۰۰٬۰۰۰ تومان"));
     const confirmed = { ...fund, transactions: [{ ...dep, status: "confirmed" }] };

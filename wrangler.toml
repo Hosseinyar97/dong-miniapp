@@ -10,10 +10,18 @@ id = "c8046bbdeb12490db355a7185ff37a8b"
 #   wrangler secret put BOT_TOKEN
 #   wrangler secret put BANK_CARDS   (JSON: [{"name":"...","number":"..."}])
 # Group announcements: every ledger change is announced (funny tone,
-# with mentions) in this Telegram group. DONG_GROUP_CHAT_ID /
-# FUND_GROUP_CHAT_ID override it per app.
+# with mentions) only inside each app's own Telegram topic (Hossein,
+# 2026-12-31): dong in its topic in «رفقای جان» (-1003914108892),
+# fund in «اتاق فکر» (same forum supergroup, topic 465, revealed by
+# Hossein's «@Shamsoallahbot مقصد صندوق» ping there on 2026-12-31).
+# Fund announcements are on; dong stays off until Hossein pings
+# «@Shamsoallahbot مقصد دنگ» inside the dong topic, so nothing lands
+# in a group's general area.
 [vars]
-GROUP_CHAT_ID = "-1003914108892"
+# DONG_GROUP_CHAT_ID = "-1003914108892"
+# DONG_TOPIC_ID = "<dong topic message_thread_id>"
+FUND_GROUP_CHAT_ID = "-1003914108892"
+FUND_TOPIC_ID = "465"
 
 # Optional: restrict the shared ledger to specific Telegram user ids:
 # [vars]
