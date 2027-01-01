@@ -69,6 +69,7 @@
          transition:transform .1s ease, opacity .15s ease, background .15s ease}
   button:active{transform:scale(.97)}
   button:disabled{opacity:.55}
+  button:focus-visible,.chip:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
   .primary{width:100%; min-height:54px; margin-top:18px; font-size:16px; font-weight:800;
            color:#fff; background:linear-gradient(135deg,#0b5c46,#0e7a5f 70%,#c9a227 150%);
            box-shadow:0 10px 22px rgba(14,122,95,.28)}
@@ -80,7 +81,7 @@
   .row input,.row select{flex:1; min-width:0}
   .chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:8px}
   .chip{border:1.5px solid var(--line); background:var(--inset); border-radius:999px;
-        padding:6px 14px; min-height:38px; display:inline-flex; align-items:center;
+        padding:8px 14px; min-height:44px; display:inline-flex; align-items:center; color:var(--text);
         cursor:pointer; user-select:none; font-weight:500; font-size:13.5px}
   .chip:active{transform:scale(.96)}
   .chip.on{background:var(--accent); color:#fff; border-color:var(--accent); font-weight:700}
@@ -105,11 +106,15 @@
   .muted{color:var(--muted); font-size:13px}
   .empty{color:var(--muted); text-align:center; padding:18px 12px;
          border:1.5px dashed var(--line); border-radius:var(--radius-sm)}
+  .field-error{color:var(--danger); font-size:13px; font-weight:700; margin:6px 2px 0}
+  .field-error:empty{display:none}
+  input[aria-invalid="true"],select[aria-invalid="true"]{border-color:var(--danger)}
+  .chips[aria-invalid="true"]{outline:2px solid var(--danger); outline-offset:4px; border-radius:14px}
   .note{font-size:12.5px; color:var(--muted); line-height:1.9}
   .tx-actions{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center}
-  .approve-btn{background:var(--ok); color:#fff; min-height:42px; padding:8px 16px; font-weight:800}
+  .approve-btn{background:var(--ok); color:#fff; min-height:44px; padding:8px 16px; font-weight:800}
   .receipt-btn{background:transparent; color:var(--accent); border:1.5px solid var(--accent);
-               min-height:42px; padding:8px 16px; font-weight:700}
+               min-height:44px; padding:8px 16px; font-weight:700}
   .receipt-img{max-width:100%; border-radius:var(--radius-sm); margin-top:10px; display:block}
   b,strong{font-weight:800}
   @media (prefers-reduced-motion: reduce){ *{transition:none !important} }
@@ -137,23 +142,27 @@
   <div id="treasurerCardBox"></div>
   <label for="depMember">کی واریز می‌کنه؟</label>
   <select id="depMember"></select>
+  <p class="field-error" id="depMemberError" role="alert"></p>
   <label for="depAmount">مبلغ (تومان)</label>
   <input id="depAmount" type="text" inputmode="numeric" placeholder="مثلاً: ۵۰۰٬۰۰۰" autocomplete="off">
+  <p class="field-error" id="depAmountError" role="alert"></p>
   <div class="chips" id="quickAmounts"></div>
   <label for="depTitle">بابت چی؟ (اختیاری)</label>
   <input id="depTitle" type="text" placeholder="مثلاً: واریز ماهانه" autocomplete="off">
   <label for="depReceipt">رسید واریز (اختیاری)</label>
   <input id="depReceipt" type="file" accept="image/*">
   <button id="addDeposit" class="primary" type="button">ثبت واریز ✅</button>
-  <p class="note" id="depNote"></p>
+  <p class="note" id="depNote" role="status" aria-live="polite"></p>
 </section>
 
 <section class="card">
   <h2>🚀 خرج از صندوق برای توسعه</h2>
   <label for="expTitle">عنوان خرج</label>
   <input id="expTitle" type="text" placeholder="مثلاً: سرور، دامنه، اشتراک ابزار…" autocomplete="off">
+  <p class="field-error" id="expTitleError" role="alert"></p>
   <label for="expAmount">مبلغ (تومان)</label>
   <input id="expAmount" type="text" inputmode="numeric" placeholder="مثلاً: ۳۰۰٬۰۰۰" autocomplete="off">
+  <p class="field-error" id="expAmountError" role="alert"></p>
   <label for="expCategory">دسته‌بندی</label>
   <select id="expCategory">
     <option>سرور و دامنه</option>
@@ -164,12 +173,13 @@
   </select>
   <label for="expMember">کی خرج کرده؟</label>
   <select id="expMember"></select>
+  <p class="field-error" id="expMemberError" role="alert"></p>
   <label for="expNote">توضیح (اختیاری)</label>
   <input id="expNote" type="text" placeholder="توضیح کوتاه…" autocomplete="off">
   <label for="expReceipt">رسید / فاکتور (اختیاری)</label>
   <input id="expReceipt" type="file" accept="image/*">
   <button id="addExpense" class="primary expense" type="button">ثبت خرج 🧾</button>
-  <p class="note" id="expNoteText"></p>
+  <p class="note" id="expNoteText" role="status" aria-live="polite"></p>
 </section>
 
 <section class="card">
@@ -186,10 +196,12 @@
 <section class="card">
   <h2>👥 اعضا، خزانه‌دار و هدف</h2>
   <div id="members"></div>
-  <div class="row" style="margin-top:10px">
+  <label for="memberName" style="margin-top:10px">اسم عضو جدید</label>
+  <div class="row">
     <input id="memberName" type="text" placeholder="اسم عضو جدید…" autocomplete="off">
     <button id="addMember" class="ghost" type="button">➕ افزودن</button>
   </div>
+  <p class="field-error" id="memberNameError" role="alert"></p>
   <div id="identityBox" style="margin-top:12px"></div>
   <label for="treasurerSelect">🏦 خزانه‌دار صندوق (پول دست کیه و واریزها به کارت کی انجام می‌شه؟)</label>
   <div class="row">
@@ -199,25 +211,29 @@
   <label for="treasurerCard">💳 شماره کارت خزانه‌دار (۱۶ رقم)</label>
   <input id="treasurerCard" class="card-input" type="text" inputmode="numeric"
          placeholder="6037 0000 0000 0000" autocomplete="off">
+  <p class="field-error" id="treasurerCardError" role="alert"></p>
   <label for="treasurerIban">🏦 شماره شبای خزانه‌دار (اختیاری — برای واریز پایا/ساتنا)</label>
   <input id="treasurerIban" class="card-input" type="text" dir="ltr"
          placeholder="IR00 0000 0000 0000 0000 0000 00" autocomplete="off">
+  <p class="field-error" id="treasurerIbanError" role="alert"></p>
   <label for="handoverBalance">🏦 موجودی تحویلی خزانه (تومان) — موقع تعویض خزانه‌دار</label>
   <input id="handoverBalance" type="text" inputmode="numeric"
          placeholder="مثلاً: ۲٬۵۰۰٬۰۰۰ — خالی یعنی موجودی فعلی دست‌نخوره" autocomplete="off">
-  <p class="note" id="treasurerNote"></p>
+  <p class="note" id="treasurerNote" role="status" aria-live="polite"></p>
   <label for="goalTitle">🎯 هدف جمع‌آوری (اختیاری)</label>
   <input id="goalTitle" type="text" placeholder="مثلاً: خرید سرور جدید" autocomplete="off">
+  <p class="field-error" id="goalTitleError" role="alert"></p>
   <label for="goalAmount">مبلغ هدف (تومان)</label>
   <div class="row">
     <input id="goalAmount" type="text" inputmode="numeric" placeholder="مثلاً: ۱۰٬۰۰۰٬۰۰۰" autocomplete="off">
     <button id="saveGoal" class="ghost" type="button">ثبت هدف</button>
     <button id="clearGoal" class="ghost danger" type="button">حذف</button>
   </div>
+  <p class="field-error" id="goalAmountError" role="alert"></p>
 </section>
 
 <p class="note" style="text-align:center">
-  <span id="syncNote">داده‌ها فعلاً روی همین گوشی ذخیره می‌شن.</span>
+  <span id="syncNote" role="status" aria-live="polite">داده‌ها فعلاً روی همین گوشی ذخیره می‌شن.</span>
 </p>
 
 <script>
@@ -227,6 +243,27 @@ const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); }
 const haptic = (type) => { try { tg && tg.HapticFeedback.notificationOccurred(type); } catch (e) {} };
 const alertBox = (msg) => { if (tg && tg.showAlert) tg.showAlert(msg); else alert(msg); };
+/* Inline form errors: message next to the field, focus moves to it;
+   popups stay for server/permission/success messages. */
+const clearFieldError = (id) => {
+  const el = document.getElementById(id);
+  const err = document.getElementById(id + "Error");
+  if (err) err.textContent = "";
+  if (el) { el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby"); }
+};
+const clearFieldErrors = (ids) => ids.forEach(clearFieldError);
+const fieldError = (id, msg) => {
+  const el = document.getElementById(id);
+  const err = document.getElementById(id + "Error");
+  if (err) err.textContent = msg;
+  if (el) {
+    el.setAttribute("aria-invalid", "true");
+    if (err) el.setAttribute("aria-describedby", err.id);
+    el.focus();
+  }
+};
+document.addEventListener("input", (e) => { if (e.target.id) clearFieldError(e.target.id); });
+document.addEventListener("change", (e) => { if (e.target.id) clearFieldError(e.target.id); });
 const confirmBox = (msg) => new Promise((resolve) => {
   if (tg && tg.showConfirm) tg.showConfirm(msg, resolve);
   else resolve(confirm(msg));
@@ -515,7 +552,7 @@ function render() {
   if (state.goal && state.goal.amount > 0) {
     const pct = Math.max(0, Math.min(100, Math.round((t.balance / state.goal.amount) * 100)));
     $("goalBox").innerHTML =
-      `<div class="bar"><div class="fill" style="width:${pct}%"></div></div>` +
+      `<div class="bar" role="progressbar" aria-label="پیشرفت هدف: ${esc(state.goal.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="fill" style="width:${pct}%"></div></div>` +
       `<div class="txt">🎯 هدف: ${esc(state.goal.title)} — ${faNum(state.goal.amount)} تومان ` +
       `(${faNum(pct)}٪ تأمین شده${t.balance >= state.goal.amount ? "؛ رسیدیم! 🎉" : ""})</div>`;
   } else {
@@ -612,7 +649,7 @@ function render() {
   /* transactions */
   const filters = [["all", "همه"], ["deposit", "💰 واریزها"], ["expense", "🚀 خرج‌ها"], ["pending", "⏳ در انتظار تأیید"]];
   $("txFilter").innerHTML = filters.map(([key, label]) =>
-    `<button class="chip${txFilter === key ? " on" : ""}" data-filter="${key}" type="button">${label}</button>`).join("");
+    `<button class="chip${txFilter === key ? " on" : ""}" data-filter="${key}" type="button" aria-pressed="${txFilter === key}">${label}</button>`).join("");
   const list = [...state.transactions].reverse().filter((tx) =>
     txFilter === "all" ? true :
     txFilter === "pending" ? tx.status === "pending" : tx.type === txFilter);
@@ -698,13 +735,14 @@ async function addTransaction(type) {
   const memberId = isDep ? $("depMember").value
     : (state.treasurerId || $("expMember").value);
   const amount = parseAmount($(isDep ? "depAmount" : "expAmount").value);
-  if (!state.members.length) return alertBox("اول پایین صفحه اعضا رو اضافه کن.");
-  if (!memberId) return alertBox(isDep ? "مشخص کن کی واریز می‌کنه." : "مشخص کن کی خرج کرده.");
-  if (!amount) return alertBox("مبلغ رو درست وارد کن.");
+  clearFieldErrors(["depMember", "depAmount", "expTitle", "expAmount", "expMember"]);
+  if (!state.members.length) return fieldError(isDep ? "depMember" : "expMember", "اول پایین صفحه اعضا رو اضافه کن.");
+  if (!memberId) return fieldError(isDep ? "depMember" : "expMember", isDep ? "مشخص کن کی واریز می‌کنه." : "مشخص کن کی خرج کرده.");
+  if (!amount) return fieldError(isDep ? "depAmount" : "expAmount", "مبلغ رو درست وارد کن.");
   const title = isDep
     ? ($("depTitle").value.trim() || "واریز به صندوق")
     : $("expTitle").value.trim();
-  if (!isDep && !title) return alertBox("عنوان خرج رو بنویس.");
+  if (!isDep && !title) return fieldError("expTitle", "عنوان خرج رو بنویس.");
   if (!isDep && amount > totals().balance) {
     const ok = await confirmBox(
       "این خرج از موجودی صندوق (" + faNum(totals().balance) + " تومان) بیشتره و موجودی منفی می‌شه. باز هم ثبت کنم؟");
@@ -804,8 +842,8 @@ $("addDeposit").addEventListener("click", () => addTransaction("deposit"));
 $("addExpense").addEventListener("click", () => addTransaction("expense"));
 $("addMember").addEventListener("click", () => {
   const name = $("memberName").value.trim();
-  if (!name) return alertBox("اسم عضو رو بنویس.");
-  if (state.members.some((m) => m.name === name)) return alertBox("این اسم قبلاً هست.");
+  if (!name) return fieldError("memberName", "اسم عضو رو بنویس.");
+  if (state.members.some((m) => m.name === name)) return fieldError("memberName", "این اسم قبلاً هست.");
   state.members.push({ id: uid(), name });
   $("memberName").value = "";
   save(); render(); haptic("success");
@@ -856,16 +894,17 @@ $("saveTreasurer").addEventListener("click", async () => {
   if (handingOver && iban && iban !== (state.treasurerIban || "")) {
     return alertBox("شماره شبای خزانه‌دار جدید رو خودش بعد از تحویل ثبت می‌کنه؛ فیلد شماره شبا رو خالی کن و فقط تعویض و موجودی تحویلی رو ثبت کن.");
   }
+  clearFieldErrors(["treasurerCard", "treasurerIban"]);
   if ((becomingTreasurer || (id && id === prevId)) && !validCard(card)) {
-    return alertBox("شماره کارت خزانه‌دار رو کامل و درست وارد کن (۱۶ رقم)؛ بقیه به همین کارت واریز می‌کنن.");
+    return fieldError("treasurerCard", "شماره کارت خزانه‌دار رو کامل و درست وارد کن (۱۶ رقم)؛ بقیه به همین کارت واریز می‌کنن.");
   }
   /* IBAN is optional to add, but once registered it can only be
      replaced (like the card), never silently cleared. */
   if ((becomingTreasurer || (id && id === prevId)) && iban && !validIban(iban)) {
-    return alertBox("شماره شبا رو کامل و درست وارد کن (IR و ۲۴ رقم)؛ رقم‌هاش رو چک کن، یا اگه نمی‌خوای ثبتش کنی فیلدش رو خالی بذار.");
+    return fieldError("treasurerIban", "شماره شبا رو کامل و درست وارد کن (IR و ۲۴ رقم)؛ رقم‌هاش رو چک کن، یا اگه نمی‌خوای ثبتش کنی فیلدش رو خالی بذار.");
   }
   if (id && id === prevId && state.treasurerIban && !iban) {
-    return alertBox("شماره شبای ثبت‌شده رو نمی‌شه خالی کرد؛ اگه عوض شده، شماره شبای جدید رو جایگزین کن.");
+    return fieldError("treasurerIban", "شماره شبای ثبت‌شده رو نمی‌شه خالی کرد؛ اگه عوض شده، شماره شبای جدید رو جایگزین کن.");
   }
   if (id && id === prevId && card === (state.treasurerCard || "") &&
       iban === (state.treasurerIban || "") && !hasHandover) {
@@ -918,7 +957,9 @@ $("saveTreasurer").addEventListener("click", async () => {
 $("saveGoal").addEventListener("click", () => {
   const title = $("goalTitle").value.trim();
   const amount = parseAmount($("goalAmount").value);
-  if (!title || !amount) return alertBox("عنوان و مبلغ هدف رو کامل وارد کن.");
+  clearFieldErrors(["goalTitle", "goalAmount"]);
+  if (!title) return fieldError("goalTitle", "عنوان هدف رو بنویس.");
+  if (!amount) return fieldError("goalAmount", "مبلغ هدف رو درست وارد کن.");
   state.goal = { title, amount };
   save(); render(); haptic("success");
   alertBox("هدف صندوق ثبت شد 🎯");

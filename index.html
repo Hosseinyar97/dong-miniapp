@@ -66,7 +66,7 @@
   .row input{flex:1; min-width:0}
   .chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:2px}
   .chip{border:1.5px solid var(--line); background:var(--inset); border-radius:999px;
-        padding:8px 16px; min-height:42px; display:inline-flex; align-items:center;
+        padding:8px 16px; min-height:44px; display:inline-flex; align-items:center; color:var(--text);
         cursor:pointer; user-select:none; font-weight:500;
         transition:background .15s ease, color .15s ease, border-color .15s ease, transform .1s ease}
   .chip:active{transform:scale(.96)}
@@ -93,6 +93,10 @@
   .copy-card{flex:0 0 auto; min-height:44px; background:var(--accent); color:var(--accent-text);
              padding:9px 18px; font-weight:800; border-radius:12px}
   .copy-card.copied{background:var(--ok)}
+  .field-error{color:var(--danger); font-size:13px; font-weight:700; margin:6px 2px 0}
+  .field-error:empty{display:none}
+  input[aria-invalid="true"],select[aria-invalid="true"]{border-color:var(--danger)}
+  .chips[aria-invalid="true"]{outline:2px solid var(--danger); outline-offset:4px; border-radius:14px}
   .note{font-size:12.5px; color:var(--muted); line-height:1.9}
   .settle-block{padding:13px 14px; margin-bottom:8px; border-radius:var(--radius-sm); background:var(--inset)}
   .settle-block:last-child{margin-bottom:0}
@@ -125,10 +129,12 @@
 <section class="card">
   <h2>👥 اعضا</h2>
   <div id="members"></div>
-  <div class="row" style="margin-top:10px">
+  <label for="memberName" style="margin-top:10px">اسم عضو جدید</label>
+  <div class="row">
     <input id="memberName" type="text" placeholder="اسم عضو جدید…" autocomplete="off">
     <button id="addMember" class="ghost" type="button">➕ افزودن</button>
   </div>
+  <p class="field-error" id="memberNameError" role="alert"></p>
   <div id="identityBox" style="margin-top:12px"></div>
 </section>
 
@@ -136,12 +142,16 @@
   <h2>🧾 ثبت هزینه</h2>
   <label for="title">عنوان هزینه</label>
   <input id="title" type="text" placeholder="مثلاً: شام، تاکسی، خرید…" autocomplete="off">
+  <p class="field-error" id="titleError" role="alert"></p>
   <label for="amount">مبلغ (تومان)</label>
   <input id="amount" type="text" inputmode="numeric" placeholder="مثلاً: ۴۵۰٬۰۰۰" autocomplete="off">
+  <p class="field-error" id="amountError" role="alert"></p>
   <label for="payer">کی پرداخت کرده؟</label>
   <select id="payer"></select>
-  <label>دنگ بین کی‌ها تقسیم بشه؟</label>
-  <div id="participants" class="chips"></div>
+  <p class="field-error" id="payerError" role="alert"></p>
+  <label id="participantsLabel">دنگ بین کی‌ها تقسیم بشه؟</label>
+  <div id="participants" class="chips" role="group" aria-labelledby="participantsLabel" tabindex="-1"></div>
+  <p class="field-error" id="participantsError" role="alert"></p>
   <button id="addExpense" class="primary" type="button">ثبت هزینه ✅</button>
 </section>
 
@@ -169,7 +179,7 @@
 </section>
 
 <p class="note" style="text-align:center">
-  <span id="syncNote">داده‌ها فعلاً روی همین گوشی ذخیره می‌شن.</span>
+  <span id="syncNote" role="status" aria-live="polite">داده‌ها فعلاً روی همین گوشی ذخیره می‌شن.</span>
   <button id="reset" class="ghost danger" type="button">پاک کردن همه</button>
 </p>
 
@@ -180,6 +190,27 @@ const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); }
 const haptic = (type) => { try { tg && tg.HapticFeedback.notificationOccurred(type); } catch (e) {} };
 const alertBox = (msg) => { if (tg && tg.showAlert) tg.showAlert(msg); else alert(msg); };
+/* Inline form errors: message next to the field, focus moves to it;
+   popups stay for server/permission/success messages. */
+const clearFieldError = (id) => {
+  const el = document.getElementById(id);
+  const err = document.getElementById(id + "Error");
+  if (err) err.textContent = "";
+  if (el) { el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby"); }
+};
+const clearFieldErrors = (ids) => ids.forEach(clearFieldError);
+const fieldError = (id, msg) => {
+  const el = document.getElementById(id);
+  const err = document.getElementById(id + "Error");
+  if (err) err.textContent = msg;
+  if (el) {
+    el.setAttribute("aria-invalid", "true");
+    if (err) el.setAttribute("aria-describedby", err.id);
+    el.focus();
+  }
+};
+document.addEventListener("input", (e) => { if (e.target.id) clearFieldError(e.target.id); });
+document.addEventListener("change", (e) => { if (e.target.id) clearFieldError(e.target.id); });
 
 /* ---------- State ---------- */
 const KEY = "dong-miniapp-v1";
@@ -573,7 +604,7 @@ function render() {
   if (!selected.size) state.members.forEach((m) => selected.add(m.id));
   $("participants").innerHTML = state.members.length
     ? state.members.map((m) =>
-        `<span class="chip ${selected.has(m.id) ? "on" : ""}" data-chip="${m.id}">${esc(m.name)}</span>`).join("")
+        `<button class="chip ${selected.has(m.id) ? "on" : ""}" data-chip="${m.id}" type="button" aria-pressed="${selected.has(m.id)}">${esc(m.name)}</button>`).join("")
     : `<span class="muted">اول عضو اضافه کن.</span>`;
 
   /* balances */
@@ -651,8 +682,8 @@ function render() {
 
 $("addMember").addEventListener("click", () => {
   const name = $("memberName").value.trim();
-  if (!name) return alertBox("اسم عضو رو بنویس.");
-  if (state.members.some((m) => m.name === name)) return alertBox("این اسم قبلاً اضافه شده.");
+  if (!name) return fieldError("memberName", "اسم عضو رو بنویس.");
+  if (state.members.some((m) => m.name === name)) return fieldError("memberName", "این اسم قبلاً اضافه شده.");
   const m = { id: uid(), name };
   state.members.push(m); selected.add(m.id);
   $("memberName").value = "";
@@ -664,6 +695,7 @@ $("participants").addEventListener("click", (e) => {
   const chip = e.target.closest("[data-chip]");
   if (!chip) return;
   const id = chip.dataset.chip;
+  clearFieldError("participants");
   selected.has(id) ? selected.delete(id) : selected.add(id);
   render();
 });
@@ -673,11 +705,12 @@ $("addExpense").addEventListener("click", () => {
   const amount = parseAmount($("amount").value);
   const payerId = $("payer").value;
   const participantIds = state.members.filter((m) => selected.has(m.id)).map((m) => m.id);
-  if (!state.members.length) return alertBox("اول عضوها رو اضافه کن.");
-  if (!title) return alertBox("عنوان هزینه رو بنویس.");
-  if (amount <= 0) return alertBox("مبلغ رو درست وارد کن (به تومان).");
-  if (!payerId) return alertBox("پرداخت‌کننده رو انتخاب کن.");
-  if (!participantIds.length) return alertBox("حداقل یه نفر برای تقسیم دنگ انتخاب کن.");
+  clearFieldErrors(["title", "amount", "payer", "participants"]);
+  if (!state.members.length) return fieldError("participants", "اول عضوها رو اضافه کن.");
+  if (!title) return fieldError("title", "عنوان هزینه رو بنویس.");
+  if (amount <= 0) return fieldError("amount", "مبلغ رو درست وارد کن (به تومان).");
+  if (!payerId) return fieldError("payer", "پرداخت‌کننده رو انتخاب کن.");
+  if (!participantIds.length) return fieldError("participants", "حداقل یه نفر برای تقسیم دنگ انتخاب کن.");
   state.expenses.push({ id: uid(), title, amount, payerId, participantIds, at: Date.now() });
   $("title").value = ""; $("amount").value = "";
   save(); render(); haptic("success");
